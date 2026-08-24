@@ -1,7 +1,12 @@
 import type { NextConfig } from "next";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const appDirectory = path.dirname(fileURLToPath(import.meta.url));
 
 const nextConfig: NextConfig = {
-  output: "standalone",
+  output: process.env.VERCEL ? undefined : "standalone",
+  outputFileTracingRoot: path.join(appDirectory, "../.."),
   reactStrictMode: true,
   allowedDevOrigins: ["127.0.0.1", "localhost"],
   transpilePackages: ["@0xlab/contracts"],

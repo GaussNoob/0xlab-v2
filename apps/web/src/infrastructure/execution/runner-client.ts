@@ -5,7 +5,11 @@ const runnerToken = process.env.RUNNER_API_TOKEN ?? "local-development-token";
 
 export class RunnerUnavailableError extends Error {
   constructor() {
-    super("O runner isolado não está disponível. Inicie o Docker Compose para executar código nativo.");
+    super(
+      process.env.VERCEL
+        ? "Execução nativa não roda na Vercel. Hospede o runner (Docker) e defina RUNNER_URL / RUNNER_API_TOKEN."
+        : "O runner isolado não está disponível. Inicie o Docker Compose para executar código nativo."
+    );
     this.name = "RunnerUnavailableError";
   }
 }
