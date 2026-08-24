@@ -1,271 +1,40 @@
 import { guide, type GuideMap } from "./types";
 
 export const coreGuides: GuideMap = {
-  "c-toolchain": guide({
-    thesis: "Um programa C não salta do texto para a CPU: ele atravessa tradução, geração de objeto, resolução de símbolos, carregamento e só então vira estado executável.",
-    context: [
-      "O tipo dá significado aos mesmos bytes e restringe as operações que o compilador pode emitir. Tamanho, signedness, alinhamento e padding fazem parte do contrato observável.",
-      "A toolchain separa responsabilidades. O compilador traduz unidades isoladas; o linker combina símbolos e relocations; o loader mapeia segmentos e prepara o primeiro instruction pointer."
-    ],
-    flow: ["source.c", "preprocessor", "compiler", "object.o", "linker", "executable", "loader", "CPU"],
-    topicNotes: {
-      tipos: "Tipos especificam interpretação, faixa, alinhamento e operações válidas. sizeof mede a representação do objeto; ele não promete a mesma largura em toda ABI.",
-      representação: "Valores viram padrões de bits. Inteiros signed usam representação definida pela implementação histórica e, nas máquinas modernas, complemento de dois; floating point costuma seguir IEEE 754.",
-      compiler: "O compilador analisa tokens e tipos, constrói representações intermediárias, otimiza sob as regras da linguagem e seleciona instruções para uma arquitetura e ABI.",
-      linker: "O linker resolve símbolos entre objetos e bibliotecas, aplica relocations e produz o layout final. Erros de undefined reference pertencem a esta etapa, não ao parser C."
-    },
-    code: {
-      language: "shell",
-      filename: "inspect-toolchain.sh",
-      source: `gcc -std=c17 -Wall -Wextra -O2 -c soma.c -o soma.o
-nm -C soma.o
-objdump -dr -Mintel soma.o
-gcc soma.o main.o -o app
-readelf -h -S -l app`,
-      explanation: "Compile sem linkar, observe símbolos e relocations no objeto e só depois produza o executável. A inspeção intermediária torna cada fronteira explícita."
-    },
-    mechanics: [
-      { title: "Tradução", detail: "Macros e includes formam uma unidade; parsing e type checking rejeitam programas incompatíveis com o modelo da linguagem." },
-      { title: "Lowering", detail: "Expressões viram IR, depois operações da ISA, com decisões de registradores, stack e calling convention." },
-      { title: "Linkedição", detail: "Referências ainda sem endereço são ligadas a definições e cada relocation é ajustada ao layout escolhido." },
-      { title: "Carregamento", detail: "O SO mapeia segmentos, resolve dependências dinâmicas e entrega o controle ao runtime antes de main." }
-    ],
-    invariants: ["Cada definição externa deve resolver para um símbolo compatível.", "A ABI precisa concordar sobre tamanho, alinhamento e chamada entre unidades.", "O executável contém bytes e metadados; nomes C podem não sobreviver sem símbolos de debug."],
-    pitfalls: [
-      { title: "Confundir compile e link", detail: "Um arquivo pode compilar perfeitamente e ainda falhar por símbolos ausentes ou definições duplicadas." },
-      { title: "Assumir tamanhos", detail: "Use stdint.h quando a largura for parte do protocolo e valide layout com static_assert quando necessário." }
-    ],
-    practice: { prompt: "Siga uma função soma do source ao executável.", tasks: ["Gere apenas o .o e liste símbolos.", "Localize bytes e relocation da chamada.", "Ligue dois objetos e compare os endereços finais."], evidence: "Entregue source, comandos, trechos de nm/objdump e uma explicação de onde o endereço foi decidido." }
-  }),
-
-  "c-pointers": guide({
-    thesis: "Ponteiros são valores tipados que localizam objetos; segurança depende de endereço válido, lifetime ativo, alinhamento correto e limites respeitados ao mesmo tempo.",
-    context: [
-      "Stack e heap não são qualidades do ponteiro. São regiões com políticas de lifetime diferentes; o mesmo tipo de ponteiro pode apontar para qualquer objeto compatível.",
-      "Aritmética de ponteiros avança em unidades do tipo apontado. O compilador transforma essa regra em escala de endereço e a CPU executa loads e stores sem conhecer o tipo C original."
-    ],
-    flow: ["objeto", "& address", "pointer value", "register", "MMU translation", "load / store"],
-    topicNotes: {
-      pointers: "Um T* armazena a localização de um T. O valor pode ser nulo, válido, one-past ou inválido; somente alguns desses estados aceitam dereference.",
-      stack: "A stack é organizada em frames de chamada. Locais automáticos deixam de existir ao sair do bloco, mesmo que seus bytes ainda pareçam intactos.",
-      heap: "O heap oferece armazenamento de duração dinâmica. malloc entrega bytes alinhados; o programa define o tipo efetivo, inicialização e momento correto de free.",
-      alignment: "Cada tipo exige endereços divisíveis por certo alinhamento. Um endereço numericamente dentro do buffer ainda pode ser inválido para um load tipado."
-    },
-    code: { language: "c", filename: "layout.c", source: `#include <stdint.h>
-#include <stdlib.h>
-
-int main(void) {
-    int local = 7;
-    int *on_stack = &local;
-    int *on_heap = malloc(sizeof *on_heap);
-    if (!on_heap) return 1;
-    *on_heap = *on_stack + 5;
-    free(on_heap);
-}`, explanation: "Os dois ponteiros têm o mesmo tipo, mas apontam para objetos com owners e lifetimes diferentes. Após free, on_heap conserva um endereço sem conservar um objeto vivo." },
-    mechanics: [
-      { title: "Formar endereço", detail: "& produz a localização do objeto; arrays frequentemente convertem para ponteiro ao primeiro elemento." },
-      { title: "Transportar", detail: "O endereço pode viver em memória ou registrador e ser passado conforme a ABI." },
-      { title: "Traduzir", detail: "A MMU traduz o endereço virtual e verifica permissões da página antes do acesso físico/cache." },
-      { title: "Acessar", detail: "O load/store usa tamanho e alinhamento escolhidos pelo compilador; a CPU não valida o lifetime C." }
-    ],
-    invariants: ["Nunca dereference null, dangling ou one-past.", "Todo objeto alocado deve ter um owner e exatamente uma liberação.", "A faixa [ptr, ptr + count) precisa permanecer dentro do mesmo array."],
-    pitfalls: [{ title: "Retornar endereço local", detail: "O frame termina e o endereço fica dangling." }, { title: "Esquecer overflow de tamanho", detail: "count * sizeof(T) pode transbordar antes de malloc; valide a multiplicação." }],
-    practice: { prompt: "Construa e desenhe um array dinâmico de quatro inteiros.", tasks: ["Registre endereço base e offsets.", "Mostre o valor antes/depois de um store indireto.", "Execute com AddressSanitizer e provoque um acesso one-past controlado."], evidence: "Inclua o mapa de endereços e a evidência do sanitizer, sem depender de endereços fixos." }
-  }),
-
-  "c-os": guide({
-    thesis: "C alcança serviços do sistema por contratos de biblioteca e APIs nativas; uma chamada aparente pode atravessar wrappers, transição de privilégio, subsistemas e drivers.",
-    context: [
-      "POSIX padroniza interfaces como file descriptors e sockets. Win32 usa handles, funções A/W e objetos do sistema. Eles resolvem problemas semelhantes com contratos diferentes.",
-      "Uma API de arquivo não fala diretamente com o disco. O kernel valida o caller, consulta caches e filesystems, agenda I/O e entrega o trabalho ao driver apropriado."
-    ],
-    flow: ["C function", "libc / Win32", "syscall boundary", "kernel object", "filesystem / network", "driver", "device"],
-    topicNotes: {
-      POSIX: "POSIX define uma superfície portátil de processos, arquivos e sockets. Retornos -1 e errno carregam falhas; partial I/O continua sendo resultado válido.",
-      Win32: "Win32 expõe funções e tipos estáveis sobre subsistemas do Windows. HANDLE é referência opaca; ownership e CloseHandle pertencem ao contrato.",
-      files: "Arquivos são streams de bytes mais metadados. Offsets, buffering, atomicidade e durabilidade são propriedades diferentes que precisam ser tratadas explicitamente.",
-      sockets: "Sockets reutilizam a ideia de handle/descriptor, mas conectam o processo à network stack. send e recv podem transferir menos bytes que o solicitado."
-    },
-    code: { language: "c", filename: "read-loop.c", source: `for (;;) {
-    ssize_t n = read(fd, buffer, sizeof buffer);
-    if (n > 0) consume(buffer, (size_t)n);
-    else if (n == 0) break;
-    else if (errno != EINTR) return FAIL;
-}`, explanation: "O loop diferencia dados, EOF, interrupção transitória e erro real. Uma única chamada não promete preencher todo o buffer." },
-    mechanics: [
-      { title: "Validar", detail: "O wrapper prepara argumentos; o kernel valida handle, endereço de user space, tamanho e permissões." },
-      { title: "Resolver objeto", detail: "Descriptor ou HANDLE referencia uma entrada cuja implementação aponta para arquivo, socket, pipe ou dispositivo." },
-      { title: "Executar I/O", detail: "Caches podem satisfazer a operação; caso contrário, subsistemas e drivers criam trabalho assíncrono para o dispositivo." },
-      { title: "Retornar", detail: "Resultado, bytes transferidos e erro são copiados de volta sem garantir operação completa." }
-    ],
-    invariants: ["Feche apenas recursos que você possui.", "Trate short read/write e interrupções.", "Nunca passe ao kernel buffers menores que o tamanho declarado."],
-    pitfalls: [{ title: "HANDLE inválido vs null", detail: "APIs Win32 não usam sempre o mesmo sentinel; confira o contrato de cada função." }, { title: "Confundir flush com persistência", detail: "Buffer de linguagem, cache do SO e cache do dispositivo são camadas diferentes." }],
-    practice: { prompt: "Implemente um copiador binário robusto.", tasks: ["Faça loop de leitura e escrita parcial.", "Propague erros com contexto.", "Compare strace com a versão POSIX e Process Monitor com a versão Win32."], evidence: "Demonstre arquivo idêntico, tratamento de erro e sequência observada de chamadas." }
-  }),
-
-  "c-binary": guide({
-    thesis: "O debugger conecta source, instruções e estado do processo; sanitizers adicionam instrumentação para transformar comportamento indefinido em evidência reproduzível.",
-    context: [
-      "Linhas de source não executam diretamente. Debug info mapeia intervalos de instruções para arquivos, linhas, variáveis e tipos, e a otimização pode romper uma correspondência simples.",
-      "Uma ABI explica onde parâmetros e retorno vivem. Sem ela, registradores e stack parecem números arbitrários; com ela, tornam-se um contrato entre caller, callee e debugger."
-    ],
-    flow: ["source", "debug info", "breakpoint", "trap", "register snapshot", "memory", "hypothesis"],
-    topicNotes: {
-      assembly: "Disassembly mostra o código realmente executável. Leia instrução, operandos, largura e efeito em flags antes de inferir a intenção do source.",
-      ABI: "A ABI fixa calling convention, layout, registradores preservados e formato de objetos. Código de módulos diferentes só coopera porque segue esse contrato.",
-      debugging: "Debugging eficiente alterna hipótese e observação: pare no evento mínimo, examine estado relevante, dê um passo e compare com a previsão.",
-      sanitizers: "ASan e UBSan instrumentam operações para detectar out-of-bounds, use-after-free e undefined behavior com stack traces e metadados."
-    },
-    code: { language: "shell", filename: "debug.sh", source: `clang -g3 -O1 -fno-omit-frame-pointer \
-  -fsanitize=address,undefined bug.c -o bug
-./bug
-gdb --args ./bug
-# break main
-# disassemble /m
-# info registers`, explanation: "Símbolos, frame pointers e sanitizers produzem visões complementares. O relatório é evidência; não substitua a causa pela linha onde o crash finalmente apareceu." },
-    mechanics: [
-      { title: "Breakpoint", detail: "O debugger altera fluxo com trap de software ou recurso de hardware e recebe controle quando o evento ocorre." },
-      { title: "Contexto", detail: "O SO suspende a thread; registradores, mapas de memória e stack podem ser consultados de forma consistente." },
-      { title: "Unwind", detail: "Debug info e regras da ABI reconstruem frames; otimização e corrupção podem tornar o unwind parcial." },
-      { title: "Instrumentação", detail: "Sanitizers adicionam checks e shadow metadata durante a compilação, mudando custo e layout do programa." }
-    ],
-    invariants: ["Observe a thread e o frame corretos.", "Relacione RIP à imagem e ao módulo carregado.", "Reproduza com os mesmos dados e flags antes de concluir."],
-    pitfalls: [{ title: "Confiar em variáveis optimized out", detail: "Em builds otimizados, valores podem ser constantes, combinados ou inexistentes como storage separado." }, { title: "Corrigir o crash, não a corrupção", detail: "O local do acesso inválido pode ocorrer muito depois da primeira escrita incorreta." }],
-    practice: { prompt: "Diagnostique um overflow local em um programa próprio.", tasks: ["Reproduza com ASan.", "Pare antes da escrita e examine registers/stack.", "Compare -O0 e -O2 sem assumir assembly idêntico."], evidence: "Apresente hipótese, observação, origem da corrupção e a correção validada." }
-  }),
-
-  "cpp-objects": guide({
-    thesis: "C++ organiza recursos em lifetimes de objetos: construção estabelece invariantes, destruição libera ownership e RAII torna o controle de fluxo responsável pela limpeza.",
-    context: [
-      "Uma classe é layout mais operações e invariantes; não é automaticamente heap allocation. Objetos podem viver como automáticos, subobjetos, estáticos ou alocações dinâmicas.",
-      "Move transfere um estado válido entre objetos sem duplicar ownership. Smart pointers modelam políticas distintas: exclusivo, compartilhado e observador não proprietário."
-    ],
-    flow: ["storage", "constructor", "valid invariant", "use", "move / scope exit", "destructor", "release"],
-    topicNotes: {
-      classes: "Classes combinam representação e invariantes. Access control protege a interface; não altera por si só o layout ou custo das operações.",
-      RAII: "RAII vincula aquisição a construção e liberação a destruição. Exceções e returns antecipados ainda percorrem destructors de objetos já construídos.",
-      move: "Move construction recebe recursos de outro objeto e o deixa válido, porém com estado não especificado. std::move apenas habilita a seleção; ele não move bytes sozinho.",
-      "smart pointers": "unique_ptr representa ownership exclusivo; shared_ptr usa um control block e custo atômico; weak_ptr observa sem prolongar lifetime."
-    },
-    code: { language: "cpp", filename: "native_handle.cpp", source: `class unique_handle {
-    HANDLE value_ = INVALID_HANDLE_VALUE;
-public:
-    explicit unique_handle(HANDLE h) : value_(h) {}
-    ~unique_handle() { if (valid()) CloseHandle(value_); }
-    unique_handle(const unique_handle&) = delete;
-    unique_handle(unique_handle&& other) noexcept
-      : value_(std::exchange(other.value_, INVALID_HANDLE_VALUE)) {}
-    bool valid() const { return value_ != INVALID_HANDLE_VALUE; }
-};`, explanation: "A classe expressa exatamente um owner, impede cópia e torna a transferência explícita. O destructor traduz fim de lifetime C++ para CloseHandle." },
-    mechanics: [{ title: "Storage", detail: "Memória é obtida antes do constructor; o objeto passa a existir conforme as regras de lifetime." }, { title: "Invariante", detail: "Ao terminar a construção, toda operação pública pode pressupor o estado válido documentado." }, { title: "Transferência", detail: "Move altera dois objetos e deve preservar destruição segura de ambos." }, { title: "Destruição", detail: "Destructors executam em ordem inversa e liberam recursos antes de o storage ser reutilizado." }],
-    invariants: ["Todo recurso possui uma política de ownership identificável.", "Destructors não lançam durante unwinding.", "Objetos movidos continuam destruíveis e atribuíveis conforme o contrato."],
-    pitfalls: [{ title: "shared_ptr por padrão", detail: "Ownership compartilhado esconde arquitetura e pode formar ciclos; prefira exclusivo até haver necessidade real." }, { title: "Destructor virtual ausente", detail: "Deletar via base sem destructor virtual quando o uso é polimórfico produz comportamento indefinido." }],
-    practice: { prompt: "Crie wrappers RAII para FILE* e HANDLE.", tasks: ["Defina sentinel e função de fechamento corretos.", "Desabilite cópia e implemente move noexcept.", "Teste return antecipado e falha durante construção."], evidence: "Mostre que cada recurso é fechado uma vez em todos os caminhos." }
-  }),
-
-  "cpp-generic": guide({
-    thesis: "Templates permitem gerar código específico preservando tipos; a STL combina containers, iterators e algorithms por contratos que deixam custo e ownership analisáveis.",
-    context: [
-      "Genericidade acontece em compile time, mas allocations, branches e cópias continuam existindo no binário. O tipo concreto determina a instanciação e oportunidades de inline.",
-      "Allocators separam política de storage da estrutura. Concepts tornam requisitos verificáveis e produzem diagnósticos antes de uma sequência obscura de substitution failures."
-    ],
-    flow: ["template", "constraints", "instantiation", "optimized machine code", "container storage", "iterator operations"],
-    topicNotes: {
-      STL: "A STL trabalha com requisitos: vector oferece contiguidade e invalidação específica; list oferece estabilidade de nós com pior localidade. Escolha pela operação dominante.",
-      templates: "Templates são receitas instanciadas por argumentos. Cada especialização pode gerar código diferente e aumentar binário, mas também expõe constantes ao otimizador.",
-      concepts: "Concepts nomeiam propriedades como sortable ou contiguous_range. Eles restringem overloads e documentam o mínimo necessário do algoritmo.",
-      allocators: "Allocators fornecem allocate/deallocate e construção acontece separadamente. Arenas e polymorphic allocators mudam origem e lifetime do storage."
-    },
-    code: { language: "cpp", filename: "sum.hpp", source: `template<std::ranges::input_range R>
-requires std::integral<std::ranges::range_value_t<R>>
-auto sum(const R& values) {
-    using T = std::ranges::range_value_t<R>;
-    T result{};
-    for (T value : values) result += value;
-    return result;
-}`, explanation: "O concept declara o contrato; a instanciação conhece T e o iterator concretos, permitindo inline e, quando seguro, vetorização." },
-    mechanics: [{ title: "Selecionar overload", detail: "Deduction encontra argumentos e constraints removem candidatos incompatíveis." }, { title: "Instanciar", detail: "O compilador forma uma especialização concreta e valida todas as expressões dependentes." }, { title: "Otimizar", detail: "Iterators e lambdas pequenos frequentemente desaparecem após inline, mas isso deve ser verificado no assembly." }, { title: "Gerenciar storage", detail: "Container controla capacidade, realocação, construção e destruição de elementos." }],
-    invariants: ["Iterators respeitam categoria e faixa válidas.", "Reallocation invalida referências conforme o container.", "Allocator usado para liberar deve corresponder ao que alocou."],
-    pitfalls: [{ title: "Abstração sem medir", detail: "Zero-cost significa não pagar pelo que não usa, não que toda combinação seja grátis." }, { title: "Guardar iterator inválido", detail: "push_back pode realocar vector; reserve ou recalcule posições." }],
-    practice: { prompt: "Compare vector, deque e list para um workload concreto.", tasks: ["Declare operações e invariantes.", "Conte allocations e bytes.", "Meça tempo e cache misses em release."], evidence: "Justifique a escolha com complexidade, localidade e medições, não preferência." }
-  }),
-
-  "cpp-runtime": guide({
-    thesis: "Concorrência em C++ combina threads do sistema com um memory model da linguagem; sincronização precisa ordenar acessos, não apenas impedir execução simultânea por acaso.",
-    context: [
-      "Data race em objeto não atômico é comportamento indefinido. Mutex cria exclusão e relações happens-before; atomics oferecem operações e memory orders mais específicos.",
-      "Profiling deve separar wall time, CPU time, contenção, scheduling e cache. Uma função rápida isolada pode ser lenta dentro de um sistema por coordenação."
-    ],
-    flow: ["std::thread", "OS thread", "scheduler", "CPU core", "cache coherence", "shared state"],
-    topicNotes: {
-      threads: "std::thread representa uma execução concorrente normalmente mapeada a uma thread do SO. Join estabelece lifetime; detach remove essa coordenação e exige ownership independente.",
-      atomics: "Atomics evitam data race no objeto atômico e oferecem read-modify-write indivisível. Memory order define quais outros acessos ficam ordenados.",
-      "memory model": "Sequenced-before, synchronizes-with e happens-before determinam o que uma execução pode observar. Tempo de relógio ou cache compartilhado não substitui essa relação formal.",
-      profiling: "Perfis precisam usar builds representativos, aquecimento e repetição. CPU sampling mostra onde o tempo ativo ocorre; tracing mostra espera e causalidade."
-    },
-    code: { language: "cpp", filename: "handoff.cpp", source: `std::mutex mutex;
-std::condition_variable ready;
-std::queue<Job> jobs;
-
-void push(Job job) {
-    { std::lock_guard lock(mutex); jobs.push(std::move(job)); }
-    ready.notify_one();
-}`, explanation: "O mutex protege a invariável da queue. O notify ocorre após liberar o lock para reduzir contenção; a espera deve sempre revalidar o predicado." },
-    mechanics: [{ title: "Criar", detail: "Runtime chama a API do SO, que aloca kernel bookkeeping e uma stack virtual para a nova thread." }, { title: "Escalonar", detail: "Scheduler escolhe quando e em qual core a thread executa; preemption pode ocorrer entre operações." }, { title: "Sincronizar", detail: "Primitivas emitem operações atômicas e, se necessário, waits do kernel para evitar busy spinning prolongado." }, { title: "Observar", detail: "Profiler amostra stacks ou registra eventos; overhead e symbolization precisam ser conhecidos." }],
-    invariants: ["Nenhum acesso concorrente conflitante fica sem sincronização.", "Lifetimes dos dados cobrem todas as threads que os acessam.", "Toda espera tem predicado e caminho de wakeup."],
-    pitfalls: [{ title: "volatile como lock", detail: "volatile não cria atomicidade nem happens-before em C++." }, { title: "Benchmark em debug", detail: "Instrumentação e otimizações ausentes distorcem completamente hot paths." }],
-    practice: { prompt: "Implemente uma fila produtor/consumidor limitada.", tasks: ["Defina predicados cheio/vazio.", "Teste shutdown sem deadlock.", "Meça throughput e tempo bloqueado com 1, 2 e 8 workers."], evidence: "Inclua invariantes, teste sob ThreadSanitizer quando disponível e perfil da contenção." }
-  }),
-
-  "cpp-native": guide({
-    thesis: "Uma aplicação nativa conecta lifetime C++ a uma janela, uma fila de eventos e recursos de GPU; cada camada possui thread affinity, erros e regras de destruição próprias.",
-    context: [
-      "Win32 entrega controle por mensagens à thread criadora da janela. SDL3 oferece uma camada portátil, mas ainda cria uma janela nativa e integra contextos ou surfaces das APIs gráficas.",
-      "OpenGL mantém grande parte do estado no driver; Vulkan torna recursos, comandos e sincronização explícitos. Em ambos, C++ deve representar ownership sem destruir dependências fora de ordem."
-    ],
-    flow: ["C++ application", "Win32 / SDL3", "native window", "graphics API", "driver", "GPU", "present"],
-    topicNotes: {
-      Win32: "Win32 associa HWND a uma thread e entrega mensagens a WndProc. O loop não é boilerplate descartável: ele determina responsividade e lifetime da interface.",
-      SDL3: "SDL3 normaliza janela, input, controller e áudio. Native handles ainda podem ser necessários para integração específica e devem respeitar o backend ativo.",
-      OpenGL: "OpenGL exige contexto current em uma thread. Objetos têm nomes e estado implícito; chamadas alteram uma máquina de estado mantida pelo driver.",
-      Vulkan: "Vulkan separa instance, device, queues, resources e command buffers. A aplicação declara sincronização e transições que APIs implícitas escondem."
-    },
-    code: { language: "cpp", filename: "app-loop.cpp", source: `while (running) {
-    while (poll_event(event)) handle(event, state);
-    update(state, clock.tick());
-    Frame frame = renderer.begin_frame();
-    renderer.draw(frame, scene);
-    renderer.present(frame);
-}`, explanation: "O loop separa input, simulação, construção do frame e apresentação. Cada função pode ser instrumentada para atribuir frame time à CPU, driver ou GPU." },
-    mechanics: [{ title: "Plataforma", detail: "Cria janela e coleta eventos do window system e dispositivos." }, { title: "Surface/context", detail: "A API gráfica conecta renderização a um alvo apresentável compatível com a janela." }, { title: "Record/submission", detail: "CPU prepara estado ou comandos; driver valida e agenda trabalho para queues da GPU." }, { title: "Present", detail: "Swapchain entrega imagem ao compositor, que coordena scanout e sincronização visual." }],
-    invariants: ["Recursos filhos morrem antes do device/context pai.", "Eventos são drenados com frequência suficiente para manter a janela responsiva.", "Objetos usados pela GPU permanecem vivos até a conclusão sinalizada."],
-    pitfalls: [{ title: "Destruir cedo demais", detail: "Retorno de submit não significa que a GPU terminou; use fence ou lifetime por frame." }, { title: "Acoplar lógica ao frame rate", detail: "Atualização variável sem delta controlado produz comportamento dependente da máquina." }],
-    practice: { prompt: "Construa um loop com backend de plataforma intercambiável.", tasks: ["Modele eventos e shutdown.", "Registre CPU frame time e present wait.", "Troque Win32 por SDL3 sem alterar a simulação."], evidence: "Demonstre a mesma cena e documente quais camadas realmente mudaram." }
-  }),
-
   "sys-cpu": guide({
-    thesis: "A CPU executa instruções em níveis de privilégio; interrupções, exceções e traps transferem controle para handlers do kernel com contexto suficiente para retornar.",
+    thesis: "Uma arquitetura de programa armazenado conecta CPU, registers, ALU, control unit, memória e I/O por interconnects; o instruction cycle transforma bytes buscados em mudanças arquiteturais observáveis e só depois introduz privilégio e interrupções.",
     context: [
-      "User mode limita instruções e endereços acessíveis. O kernel configura tabelas e entradas controladas para que aplicações peçam serviços sem poder saltar para qualquer endereço privilegiado.",
-      "Interrupção externa, fault de página e syscall têm causas diferentes, mas convergem em salvar estado, mudar contexto de privilégio e escolher um handler."
+      "Von Neumann unifica conceitualmente instruções e dados na memória; Harvard separa caminhos ou memórias. CPUs modernas misturam as ideias, por exemplo com address space coerente e caches L1 de instruções e dados separados.",
+      "O diagrama e as fases fetch/decode/execute/memory/writeback são um modelo educacional explícito. Pipelines comerciais subdividem, fundem e executam operações fora de ordem sem mudar o estado arquitetural que o programa observa."
     ],
-    flow: ["instruction", "event / trap", "save context", "privilege transition", "kernel handler", "restore", "resume"],
+    flow: ["program bytes in memory", "address / data paths", "fetch at RIP", "decode + control", "ALU or memory operation", "registers + flags", "next RIP / interrupt check"],
     topicNotes: {
       CPU: "A CPU mantém registradores arquiteturais, flags e instruction pointer, mas performance também depende de pipeline, caches, prediction e execução fora de ordem.",
+      "modelo de Von Neumann": "No modelo de programa armazenado, instruções e dados residem em uma memória endereçável e atravessam a interface da CPU. É um modelo didático de organização, não a descrição completa de caches modernos.",
+      "Harvard vs Von Neumann": "Harvard separa caminhos ou memórias de instruções e dados; Von Neumann os unifica conceitualmente. CPUs modernas podem expor memória coerente e ainda usar caches L1 I/D separados internamente.",
+      "ALU e unidade de controle": "A ALU realiza operações aritméticas/lógicas e produz flags; a unidade de controle decodifica instruções e coordena registers, execução e memória. Implementações reais distribuem esse trabalho.",
+      "clock e instruction cycle": "Clock coordena transições de estado, mas uma instrução pode ocupar vários ciclos e várias instruções podem se sobrepor. Frequência isolada não determina performance sem trabalho por ciclo e memória.",
+      "fetch decode execute": "Fetch obtém bytes em RIP, decode identifica operação e operandos, e execute calcula efeitos; memory/writeback completam loads e estado. O Low-Level Lab usa fases simplificadas e rotuladas.",
+      "memória e barramentos": "Address, data e control paths conectam CPU, controladores e memória. Interconnects atuais são mais complexos, mas o modelo ainda explica quem solicita, transporta e confirma cada transferência.",
       "user mode": "User mode executa aplicações com page tables e privilégios restritos. Uma violação vira exception, não acesso silencioso ao kernel.",
       "kernel mode": "Kernel mode pode configurar MMU, dispositivos e interrupções. Esse poder amplia o impacto de bugs e justifica fronteiras pequenas e validadas.",
       interrupts: "Interrupções assíncronas sinalizam dispositivos ou timers; exceptions são síncronas à instrução; syscalls são traps intencionais."
     },
-    code: { language: "asm", filename: "transition.asm", source: `; conceptual x86-64 path
-mov rax, SERVICE_ID
-mov rdi, buffer
-syscall
-; kernel validates user pointer
-; result returns in rax`, explanation: "A instrução inicia uma entrada controlada. Registradores transportam o contrato da ABI, mas o kernel não confia no endereço apenas porque ele veio de um registrador." },
-    mechanics: [{ title: "Detectar evento", detail: "A unidade arquitetural identifica trap, exception ou linha de interrupção pendente em um ponto preciso." }, { title: "Salvar estado", detail: "Hardware e software preservam RIP, flags e registradores necessários no contexto da thread/CPU." }, { title: "Executar handler", detail: "Kernel identifica causa, valida origem e realiza trabalho imediato ou agenda uma continuação." }, { title: "Retornar", detail: "Estado permitido é restaurado; scheduling pode escolher outra thread antes da volta a user mode." }],
-    invariants: ["Entrada privilegiada usa vetor/target configurado pelo kernel.", "Dados vindos de user mode são tratados como não confiáveis.", "Contexto restaurado não pode elevar privilégios arbitrariamente."],
-    pitfalls: [{ title: "Toda syscall troca de processo", detail: "Há transição de privilégio, mas o processo pode continuar sendo o mesmo; context switch é decisão separada." }, { title: "Interrupção é sempre hardware", detail: "Traps e exceptions também usam infraestrutura de controle semelhante." }],
-    practice: { prompt: "Desenhe o caminho de uma leitura que sofre page fault.", tasks: ["Separe syscall de fault.", "Marque estado salvo e permissões.", "Indique onde a thread pode bloquear e o scheduler agir."], evidence: "Um diagrama causal que distinga eventos síncronos, assíncronos e troca de contexto." }
+    code: { language: "text", filename: "stored-program-model.txt", source: `         ┌──────── CPU ────────┐
+         │ Registers · RIP     │
+         │ ALU                 │
+         │ Control Unit        │
+         └─────────┬───────────┘
+                   │ address / data / control paths
+         ┌─────────▼───────────┐
+         │ Memory: code + data │
+         └─────────────────────┘
+
+FETCH → DECODE → EXECUTE → MEMORY → WRITEBACK → NEXT RIP`, explanation: "O desenho mostra responsabilidades e fluxo lógico, não a quantidade real de buses, caches ou estágios de um processador específico." },
+    mechanics: [{ title: "Fetch", detail: "RIP identifica bytes de instrução no address space; a interface de memória e caches os entrega ao frontend." }, { title: "Decode", detail: "Opcode, operands e largura viram operações e dependências que a control unit coordena." }, { title: "Execute / memory", detail: "ALU calcula resultado/endereço, enquanto loads e stores atravessam a hierarquia respeitando proteção." }, { title: "Writeback / next", detail: "Registers e flags recebem efeitos arquiteturais; RIP avança, toma branch ou cede a uma interrupção/exceção controlada." }],
+    invariants: ["Cada etapa distingue bytes de instrução, dados e estado arquitetural.", "O modelo simplificado é rotulado e não atribui timing universal a uma CPU real.", "User/kernel privilege e memory protection continuam sendo verificados em qualquer acesso ou transição."],
+    pitfalls: [{ title: "Uma instrução por clock", detail: "Latency, pipeline e paralelismo tornam essa equivalência falsa; clock apenas coordena transições de estado." }, { title: "Diagrama como chip físico", detail: "Interconnects, caches, decoders e execution units reais são distribuídos; o desenho explica relações, não floorplan." }],
+    practice: { prompt: "Execute quatro instruções no CPU Model e conte a história inteira.", tasks: ["Marque fetch, decode, execute, memory e writeback.", "Registre RIP, operands, ALU result e flags antes/depois.", "Introduza uma interrupção conceitual entre duas instruções e mostre a retomada."], evidence: "Timeline rotulada com bytes, control decision, mudanças de registers/memory e limite explícito do modelo." }
   }),
 
   "sys-process": guide({
@@ -277,6 +46,11 @@ syscall
     flow: ["executable", "process object", "virtual address space", "threads", "scheduler", "cores", "IPC"],
     topicNotes: {
       process: "O processo agrupa mapa virtual, handles/descriptors, credenciais e accounting. Ele não executa sem ao menos uma thread.",
+      "programa vs processo": "Programa é o arquivo e a descrição estática; processo é uma instância viva com address space, recursos e threads. O mesmo executável pode originar processos independentes com PIDs e estado diferentes.",
+      "address space e resources": "O address space contém image, modules, heap, mappings e stacks; metadata agrega PID, handles/descriptors, security e accounting. Esses recursos têm lifetime separado do executável.",
+      "process creation": "Criação estabelece objeto e metadata, address space, recursos herdados e thread inicial; então o loader mapeia a imagem. fork/exec e CreateProcess constroem essa história por contratos diferentes.",
+      "parent e child": "Parentage registra relação de criação e telemetria, não prova intenção nem controle contínuo. Recursos podem ser herdados ou duplicados, e o parent pode terminar antes do child.",
+      "process termination": "Termination encerra threads, sinaliza estado e libera referências quando owners fecham; exit status persiste conforme a API. Encerramento forçado pode pular cleanup de user mode.",
       thread: "Cada thread possui registradores, stack e estado de scheduling, mas compartilha heap, globals e recursos do processo.",
       scheduler: "O scheduler escolhe entidades runnable e pode preemptá-las. Afinidade, prioridade e estado de espera influenciam latency e fairness.",
       IPC: "Pipes, sockets, shared memory e message queues trocam dados com diferentes custos, framing e modelos de confiança."
@@ -304,7 +78,14 @@ syscall
       pages: "Pages são unidades de mapping e proteção. Uma região contínua virtual pode apontar para frames físicos dispersos ou para um arquivo mapeado.",
       MMU: "A MMU traduz endereços através de page tables e cacheia resultados no TLB. Falhas de presença ou permissão geram page fault.",
       PE: "PE organiza headers, sections e data directories para o loader Windows. RVA é relativo ao image base mapeado.",
-      ELF: "ELF distingue sections úteis ao linker e program headers usados pelo loader. Segmentos PT_LOAD determinam mappings executáveis, read-only e graváveis."
+      ELF: "ELF distingue sections úteis ao linker e program headers usados pelo loader. Segmentos PT_LOAD determinam mappings executáveis, read-only e graváveis.",
+      "virtual vs physical addresses": "Software usa virtual addresses dentro de um address space; a MMU resolve cada page para um physical frame ou gera fault. A mesma VA em dois processos pode apontar para bytes distintos.",
+      "address spaces": "Um address space isola mappings de code, modules, heap, files e stacks. Kernel cria canais explícitos para sharing; um pointer numérico sem mapping não concede acesso.",
+      "page frames": "Frame é unidade alinhada de memória física que pode sustentar uma página virtual. Frames podem ser compartilhados, migrados ou evicted; o número físico não é identidade estável da aplicação.",
+      "page tables e PTE": "A hierarquia de page tables indexa níveis até uma PTE leaf com PFN e attributes. Entries superiores também restringem permissões; formato e número de níveis dependem do modo.",
+      "TLB e page faults": "TLB cacheia traduções recentes. Miss inicia page walk; falha de presença ou permissão gera fault para o kernel, que pode carregar, copiar, ajustar estado ou rejeitar o acesso.",
+      "demand paging e copy-on-write": "Demand paging adia frames até o primeiro touch; COW compartilha read-only até o primeiro write autorizado. Ambos usam faults legítimos para completar o mapping.",
+      "mapped files e shared mappings": "File mapping associa pages a offsets de arquivo; shared mapping permite bytes comuns entre processos. Visibilidade, flush, durability e synchronization são contratos separados."
     },
     code: { language: "text", filename: "mapping.txt", source: `VA 0x00007f12_00403120
   → PML4 / PDPT / PD / PT
@@ -354,7 +135,9 @@ syscall
       syscall: "syscall transfere controle por uma entrada configurada; registers carregam número e argumentos segundo a ABI. O kernel retorna valor negativo codificado para o wrapper.",
       libc: "libc traduz contratos C/POSIX em chamadas, buffering e compatibilidade. fopen/fprintf adicionam FILE e buffer sobre open/write.",
       strace: "strace observa entradas e saídas da fronteira, inclusive argumentos, sinais e tempo. Ele mostra syscalls, não todas as funções do processo.",
-      errno: "errno é thread-local e só deve ser lido após uma função indicar falha. Preserve-o antes de outra chamada que possa alterá-lo."
+      errno: "errno é thread-local e só deve ser lido após uma função indicar falha. Preserve-o antes de outra chamada que possa alterá-lo.",
+      "arguments and return ABI": "Em Linux x86-64, a syscall ABI usa registers diferentes da function-call ABI e retorna status em RAX. Números e ordens variam por arquitetura; aplicações usam wrappers e análises registram a ABI.",
+      "user kernel transition": "A instrução entra em target configurado, o kernel captura e valida argumentos/user memory e retorna ao contexto permitido. Uma transição não implica automaticamente context switch."
     },
     code: { language: "c", filename: "write-all.c", source: `int write_all(int fd, const void *data, size_t size) {
     const unsigned char *p = data;
@@ -383,7 +166,9 @@ syscall
       fork: "fork cria child com contexto quase idêntico e retorno 0 no child. Em programa multithread, só a thread chamadora sobrevive até exec e poucas funções são seguras nesse intervalo.",
       execve: "execve substitui address space e inicia novo entry point. PID permanece; código após sucesso nunca executa.",
       signals: "Signals são notificações assíncronas com disposition e máscara. Handlers têm conjunto restrito de operações async-signal-safe.",
-      pipes: "Pipe é stream unidirecional no kernel. EOF aparece apenas quando todos os file descriptors de escrita foram fechados."
+      pipes: "Pipe é stream unidirecional no kernel. EOF aparece apenas quando todos os file descriptors de escrita foram fechados.",
+      "parent and child": "fork estabelece parent/child e duplica logicamente resources; wait/reaping coleta status. Parentage ajuda a timeline, mas não prova causalidade nem estado após exec.",
+      "file descriptors across exec": "Descriptors sem FD_CLOEXEC sobrevivem a execve e podem vazar autoridade ao novo programa. Defina close-on-exec na criação e preserve apenas canais deliberadamente passados."
     },
     code: { language: "c", filename: "spawn.c", source: `int pipefd[2];
 pipe2(pipefd, O_CLOEXEC);
@@ -439,7 +224,11 @@ waitpid(pid, NULL, 0);`, explanation: "O child prepara descriptors e executa nov
       ELF: "O header identifica classe, endian, machine e offsets das tabelas. Validação precisa checar magic, tamanhos, contagens e limites antes de seguir offsets.",
       "ld.so": "O interpreter mapeado pelo kernel carrega shared objects, aplica regras de search e transfere controle após relocation e inicializadores.",
       symbols: "Symbol table associa nome, binding, visibility, section e valor. Dynamic symbols são o subconjunto relevante ao runtime linking.",
-      relocations: "Relocation descreve onde e como ajustar bytes com valor de símbolo, addend e endereço do local. Tipos variam por arquitetura."
+      relocations: "Relocation descreve onde e como ajustar bytes com valor de símbolo, addend e endereço do local. Tipos variam por arquitetura.",
+      "ELF header": "e_ident e campos de class/data/machine validam a representação; e_entry e offsets/counts apontam tabelas. Um parser checa cada produto e soma antes de ler.",
+      "program headers and segments": "Program headers descrevem PT_LOAD, PT_DYNAMIC, interpreter, TLS e ranges usados no runtime. p_filesz menor que p_memsz produz zero-fill na memória.",
+      "sections and symbols": "Sections organizam code, data, relocations e symbols para linker/ferramentas; builds stripped removem nomes não necessários. Não use a section table como único mapa runtime.",
+      "PLT and GOT": "GOT armazena addresses e PLT fornece thunks para chamadas dinâmicas conforme o binding. RELRO e resolução eager/lazy mudam quando slots podem ser gravados."
     },
     code: { language: "shell", filename: "inspect-elf.sh", source: `readelf -h app
 readelf -l app

@@ -707,6 +707,69 @@
 .output-status span[data-state="runtime"] i,
 .output-status span[data-state="timeout"] i { background: var(--amber); }
 
+.run-button.exercise-run {
+  background: color-mix(in srgb, var(--accent) 18%, #12201b);
+  color: var(--text-primary);
+}
+
+.exercise-eval-banner {
+  flex: none;
+  border-bottom: 1px solid var(--line-subtle);
+  background: #0c1117;
+}
+
+.exercise-eval-banner > header {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line-subtle);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: calc(11px + var(--font-boost, 0px));
+}
+
+.exercise-eval-banner > header strong {
+  color: var(--text-primary);
+  font-weight: 560;
+}
+
+.exercise-eval-banner > header small {
+  margin-left: auto;
+  color: var(--text-disabled);
+}
+
+.exercise-eval-banner > ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.exercise-eval-banner li {
+  min-height: 58px;
+  padding: 9px 12px;
+  border-right: 1px solid var(--line-subtle);
+}
+
+.exercise-eval-banner li[data-status="pass"] { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.exercise-eval-banner li[data-status="fail"] { background: color-mix(in srgb, var(--red) 10%, transparent); }
+
+.exercise-eval-banner li span {
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: calc(11px + var(--font-boost, 0px));
+}
+
+.exercise-eval-banner li p {
+  margin: 4px 0 0;
+  color: var(--text-tertiary);
+  font-size: calc(12px + var(--font-boost, 0px));
+  line-height: 1.45;
+}
+
 @media (max-width: 1000px) {
   .sandbox-indicator { display: none; }
   .intellisense-indicator { display: none; }

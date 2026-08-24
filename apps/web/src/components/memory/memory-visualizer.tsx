@@ -1,15 +1,26 @@
 "use client";
 
 import { Box, Braces, ChevronLeft, ChevronRight, CircleDot, Cpu, Layers3, Pause, Play, RotateCcw, ScanLine } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
+import { ProvenanceBadge, VisualizationBoot } from "@/components/ui/lab-system";
+import { CacheVisualizer } from "./cache-visualizer";
 import { MemoryConceptWorkbench, type MemoryConceptToolId } from "./memory-concept-workbench";
-import { MemoryScene, type SceneEdge, type SceneObject } from "./memory-scene";
+import type { SceneEdge, SceneObject } from "./memory-scene";
+import { PagingVisualizer } from "./paging-visualizer";
+
+const MemoryScene = dynamic(() => import("./memory-scene").then((module) => module.MemoryScene), {
+  ssr: false,
+  loading: () => <VisualizationBoot label="Preparando o mapa 3D" />
+});
 
 type ScenarioId = "basic" | "array" | "double";
-type MemoryToolId = "pointer" | MemoryConceptToolId;
+type MemoryToolId = "pointer" | "cache" | "paging" | MemoryConceptToolId;
 
 const toolHeadings: Readonly<Record<MemoryToolId, { title: string; model: string }>> = {
   pointer: { title: "Veja o endereço. Siga o ponteiro.", model: "x86_64 pointer model" },
+  cache: { title: "Veja o padrão de acesso atravessar a hierarquia.", model: "simplified cache model" },
+  paging: { title: "Transforme bits de um VA em um page-table walk.", model: "educational x86-64 paging" },
   "stack-heap": { title: "Stack, heap e lifetime sem caixas-pretas.", model: "process memory model" },
   allocator: { title: "Veja o allocator decidir cada byte.", model: "arena / free-list model" },
   bugs: { title: "Encontre a primeira operação inválida.", model: "sanitizer-guided model" }
@@ -157,15 +168,17 @@ export function MemoryVisualizer() {
   return (
     <div className="memory-lab-shell">
       <header className="lab-tool-header">
-        <div><span className="eyebrow">Memory Visualizer</span><h1>{toolHeadings[activeTool].title}</h1></div>
-        <div className="lab-tool-meta"><span><CircleDot size={10} /> deterministic trace</span><span><Cpu size={10} /> {toolHeadings[activeTool].model}</span></div>
+        <div><span className="eyebrow">Visualizador de Memória</span><h1>{toolHeadings[activeTool].title}</h1></div>
+        <div className="lab-tool-meta"><ProvenanceBadge kind="model" detail="trace determinístico" /><span><Cpu size={10} /> {toolHeadings[activeTool].model}</span></div>
       </header>
 
       <nav className="lab-tool-tabs" aria-label="Ferramentas de memória">
         <button type="button" data-active={activeTool === "pointer"} aria-pressed={activeTool === "pointer"} onClick={() => selectTool("pointer")}><ScanLine size={13} />Pointer playground</button>
+        <button type="button" data-active={activeTool === "cache"} aria-pressed={activeTool === "cache"} onClick={() => selectTool("cache")}><Layers3 size={13} />Cache hierarchy</button>
+        <button type="button" data-active={activeTool === "paging"} aria-pressed={activeTool === "paging"} onClick={() => selectTool("paging")}><CircleDot size={13} />Paging</button>
         <button type="button" data-active={activeTool === "stack-heap"} aria-pressed={activeTool === "stack-heap"} onClick={() => selectTool("stack-heap")}><Layers3 size={13} />Stack / Heap</button>
         <button type="button" data-active={activeTool === "allocator"} aria-pressed={activeTool === "allocator"} onClick={() => selectTool("allocator")}><Box size={13} />Allocator</button>
-        <button type="button" data-active={activeTool === "bugs"} aria-pressed={activeTool === "bugs"} onClick={() => selectTool("bugs")}><Braces size={13} />Memory bugs</button>
+        <button type="button" data-active={activeTool === "bugs"} aria-pressed={activeTool === "bugs"} onClick={() => selectTool("bugs")}><Braces size={13} />Bugs de memória</button>
       </nav>
 
       {activeTool === "pointer" ? <>
@@ -220,7 +233,7 @@ export function MemoryVisualizer() {
         <div className="memory-transport">
           <button type="button" onClick={() => { setStepIndex(0); setPlaying(false); }} title="Reiniciar"><RotateCcw size={13} /></button>
           <button type="button" onClick={() => setStepIndex((value) => Math.max(0, value - 1))} disabled={stepIndex === 0}><ChevronLeft size={14} /></button>
-          <button className="memory-play" type="button" onClick={() => setPlaying((value) => !value)}>{playing ? <Pause size={12} fill="currentColor" /> : <Play size={12} fill="currentColor" />}{playing ? "Pause" : "Run trace"}</button>
+          <button className="memory-play" type="button" onClick={() => setPlaying((value) => !value)}>{playing ? <Pause size={12} fill="currentColor" /> : <Play size={12} fill="currentColor" />}{playing ? "Pausar" : "Executar trace"}</button>
           <button type="button" onClick={() => setStepIndex((value) => Math.min(scenario.steps.length - 1, value + 1))} disabled={stepIndex === scenario.steps.length - 1}><ChevronRight size={14} /></button>
         </div>
         <div className="memory-scrubber">
@@ -228,7 +241,7 @@ export function MemoryVisualizer() {
         </div>
         <span className="memory-step-count">STEP {stepIndex + 1}:{scenario.steps.length}</span>
       </footer>
-      </> : <MemoryConceptWorkbench toolId={activeTool} />}
+      </> : activeTool === "cache" ? <CacheVisualizer /> : activeTool === "paging" ? <PagingVisualizer /> : <MemoryConceptWorkbench toolId={activeTool} />}
     </div>
   );
 }

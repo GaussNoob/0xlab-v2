@@ -1,4 +1,4 @@
-import { ArrowRight, Braces, ChevronRight, Clock3, Container, Cpu, Gamepad2, MemoryStick, Network, Play, ShieldCheck, TerminalSquare } from "lucide-react";
+import { ArrowRight, Braces, ChevronRight, Container, Cpu, Gamepad2, MemoryStick, Network, Play, ShieldCheck, TerminalSquare } from "lucide-react";
 import Link from "next/link";
 import { PointerMiniDiagram } from "@/components/learning/pointer-mini-diagram";
 import { learningStats } from "@/modules/learning/catalog";
@@ -23,10 +23,8 @@ export default function HomePage() {
     <div className="workbench-home">
       <header className="workbench-heading">
         <div>
-          <span className="eyebrow">Thursday · focused session</span>
-          <h1>Continue de onde o modelo<br />de memória ficou interessante.</h1>
+          <h1>Retome o modelo de memória<br />exatamente onde parou.</h1>
         </div>
-        <div className="session-clock"><Clock3 size={14} /><span>Sessão atual</span><strong>00:42:18</strong></div>
       </header>
 
       <section className="resume-workbench">
@@ -45,20 +43,20 @@ export default function HomePage() {
 
       <div className="home-grid">
         <section className="system-lanes">
-          <header className="section-bar"><span>Learning lanes</span><Link href="/learn">Ver currículo <ArrowRight size={11} /></Link></header>
-          <Lane index="01" icon={Braces} title="C · source to machine" meta={`11 / ${cLessons} lessons`} progress={completion(11, cLessons)} tone="cyan" href="/learn/c" />
-          <Lane index="02" icon={Cpu} title="Modern C++ · ownership" meta={`3 / ${cppLessons} lessons`} progress={completion(3, cppLessons)} tone="violet" href="/learn/cpp" />
-          <Lane index="03" icon={Network} title="Networks · sockets & protocols" meta={`0 / ${networkLessons} lessons`} progress={0} tone="green" href="/learn/networking" />
-          <Lane index="04" icon={ShieldCheck} title="Security research & malware lab" meta={`0 / ${reverseLessons} lessons`} progress={0} tone="amber" href="/learn/security-research" />
-          <Lane index="05" icon={Gamepad2} title="Game security & cheat research" meta={`0 / ${gameLessons} lessons`} progress={0} tone="violet" href="/learn/game-security" />
+          <header className="section-bar"><span>Trilhas de estudo</span><Link href="/learn">Ver currículo <ArrowRight size={11} /></Link></header>
+          <Lane index="01" icon={Braces} title="C · do código à máquina" meta={`11 / ${cLessons} aulas`} progress={completion(11, cLessons)} tone="cyan" href="/learn/c" />
+          <Lane index="02" icon={Cpu} title="C++ moderno · ownership" meta={`3 / ${cppLessons} aulas`} progress={completion(3, cppLessons)} tone="violet" href="/learn/cpp" />
+          <Lane index="03" icon={Network} title="Redes · sockets e protocolos" meta={`0 / ${networkLessons} aulas`} progress={0} tone="green" href="/learn/networking" />
+          <Lane index="04" icon={ShieldCheck} title="Pesquisa de segurança e malware" meta={`0 / ${reverseLessons} aulas`} progress={0} tone="amber" href="/learn/security-research" />
+          <Lane index="05" icon={Gamepad2} title="Segurança de jogos" meta={`0 / ${gameLessons} aulas`} progress={0} tone="violet" href="/learn/game-security" />
         </section>
 
         <aside className="runtime-panel">
-          <header className="section-bar"><span>Local runtime</span><span className="runtime-live"><i /> configured</span></header>
+          <header className="section-bar"><span>Ambiente local</span><span className="runtime-live"><i /> configurado</span></header>
           <div className="runtime-body">
             <RuntimeRow icon={Container} label="Sandbox" value="Docker / isolated" state="ready" />
             <RuntimeRow icon={Braces} label="Toolchains" value="GCC 13 · Clang 18" state="ready" />
-            <RuntimeRow icon={TerminalSquare} label="Target" value="Linux x86_64" state="ready" />
+            <RuntimeRow icon={TerminalSquare} label="Alvo" value="Linux x86_64" state="ready" />
             <div className="runtime-policy"><span>POLICY</span><code>net=none · cpu=.5 · mem=256m · pids=64</code></div>
             <Link className="runtime-link" href="/playground">Abrir playground <ArrowRight size={12} /></Link>
           </div>

@@ -3,6 +3,7 @@
 import { Check, Copy, ExternalLink, MousePointer2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import { storeCodeImport, type ExerciseHandoff } from "@/modules/learning/exercise-sandbox";
 
 export interface CodeLineExplanation {
   readonly line: number;
@@ -21,6 +22,7 @@ interface CodeBlockProps {
   readonly lineExplanations?: readonly CodeLineExplanation[] | undefined;
   readonly openIn?: CodeDestination | undefined;
   readonly actionLabel?: string | undefined;
+  readonly exercise?: ExerciseHandoff | undefined;
 }
 
 const KEYWORDS = new Set([
@@ -57,7 +59,8 @@ export function CodeBlock({
   highlightedLines = [],
   lineExplanations = [],
   openIn,
-  actionLabel
+  actionLabel,
+  exercise
 }: CodeBlockProps) {
   const [copied, setCopied] = useState(false);
   const [selectedLine, setSelectedLine] = useState(lineExplanations[0]?.line ?? null);
@@ -78,12 +81,13 @@ export function CodeBlock({
   function openCode() {
     if (!openIn) return;
     if (openIn === "playground" || openIn === "low-level" || openIn === "compiler") {
-      window.sessionStorage.setItem("0xlab.code-import", JSON.stringify({
+      storeCodeImport({
         source: code.trim(),
         filename: filename ?? `lesson.${language}`,
         language: language === "cpp" || /\.(cpp|cc|cxx)$/i.test(filename ?? "") ? "cpp" : language === "asm" ? "asm" : "c",
-        destination: openIn
-      }));
+        destination: openIn,
+        ...(exercise ? { exercise } : {})
+      });
     }
     router.push(destinationByKind[openIn]);
   }
@@ -95,7 +99,7 @@ export function CodeBlock({
         <span className="code-block-actions">
           {openIn ? (
             <button className="code-open" type="button" onClick={openCode}>
-              <ExternalLink size={11} />{actionLabel ?? (openIn === "playground" ? "Open in Playground" : "Open in Lab")}
+              <ExternalLink size={11} />{actionLabel ?? (openIn === "playground" ? "Abrir no Playground" : "Open in Lab")}
             </button>
           ) : null}
           <button className="code-copy" type="button" onClick={copyCode} aria-label="Copiar código">

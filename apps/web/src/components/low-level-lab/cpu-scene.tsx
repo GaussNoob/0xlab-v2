@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
+import { createVisibilityAwareAnimationLoop } from "@/lib/visibility-aware-raf";
 import type {
   CTraceEvent,
   CpuState,
@@ -344,18 +345,16 @@ export function CpuScene({ kind, state, event, cEvent, model, animate }: CpuScen
     observer.observe(host);
     resize();
 
-    let frame = 0;
     const render = () => {
-      frame = window.requestAnimationFrame(render);
       if (animate && !dragging) yaw += 0.0007;
       camera.position.set(Math.sin(yaw) * zoom, 1.1 + Math.sin(pitch) * 4, Math.cos(yaw) * zoom);
       camera.lookAt(0, -0.2, 0);
       renderer.render(scene, camera);
     };
-    render();
+    const stopAnimation = createVisibilityAwareAnimationLoop(host, render);
 
     return () => {
-      window.cancelAnimationFrame(frame);
+      stopAnimation();
       observer.disconnect();
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointermove", onPointerMove);

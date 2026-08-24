@@ -2,6 +2,7 @@
 
 import * as THREE from "three";
 import { useEffect, useRef } from "react";
+import { createVisibilityAwareAnimationLoop } from "@/lib/visibility-aware-raf";
 import { formatYaw, type LabPlayer, type ScreenPoint, type Vec3 } from "./game-security-lab-model";
 
 type SceneMode = "arena" | "analysis";
@@ -377,8 +378,6 @@ export function GameWorldScene({
 
     const clock = new THREE.Clock();
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let animationFrame = 0;
-
     function render(): void {
       const state = stateRef.current;
       const elapsed = clock.getElapsedTime();
@@ -453,13 +452,12 @@ export function GameWorldScene({
       ring.material.opacity = state.mode === "arena" ? 0.34 : 0.22;
       ring.scale.setScalar(state.mode === "arena" ? 1 : 0.86);
       renderer.render(scene, renderCamera);
-      animationFrame = window.requestAnimationFrame(render);
     }
 
-    render();
+    const stopAnimation = createVisibilityAwareAnimationLoop(host, render);
 
     return () => {
-      window.cancelAnimationFrame(animationFrame);
+      stopAnimation();
       resizeObserver.disconnect();
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointermove", onPointerMove);

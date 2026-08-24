@@ -16,7 +16,10 @@ import {
   Terminal
 } from "lucide-react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { ProvenanceBadge, VisualizationBoot } from "@/components/ui/lab-system";
+import { InvestigationWorkbench } from "@/components/ui/investigation-workbench";
 import {
   aimSample,
   buildPacket,
@@ -27,7 +30,6 @@ import {
   gameSecurityViews,
   hexAddr,
   hexDump,
-  hookSteps,
   initialEntities,
   integrityHash,
   PLAYER_OFFSETS,
@@ -40,7 +42,12 @@ import {
   type Telemetry,
   worldToScreen
 } from "./game-security-lab-model";
-import { GameWorldScene } from "./game-world-scene";
+import { HookFlowWorkbench } from "./hook-flow-workbench";
+
+const GameWorldScene = dynamic(() => import("./game-world-scene").then((module) => module.GameWorldScene), {
+  ssr: false,
+  loading: () => <VisualizationBoot label="Inicializando sandbox 3D" />
+});
 
 interface AcEvent {
   readonly id: number;
@@ -108,12 +115,11 @@ export function GameSecurityLab() {
   const [strongAc, setStrongAc] = useState(false);
   const [integrityMode, setIntegrityMode] = useState<"health-only" | "full-struct">("health-only");
   const [hooked, setHooked] = useState(false);
-  const [hookLog, setHookLog] = useState<readonly string[]>(["hook idle · lab process only"]);
+  const [hookLog, setHookLog] = useState<readonly string[]>(["logger ocioso · somente o processo fictício do lab"]);
   const [packets, setPackets] = useState<readonly LabPacket[]>([]);
   const [lastSeq, setLastSeq] = useState(0);
   const [replay, setReplay] = useState<readonly ReplayEvent[]>([{ time: "00:00", label: "Spawn", detail: "LAB_PLAYER at origin" }]);
   const [replayIndex, setReplayIndex] = useState(0);
-  const [revealId, setRevealId] = useState<string | null>(null);
   const [inputLog, setInputLog] = useState<readonly string[]>([]);
   const [acEvents, setAcEvents] = useState<readonly AcEvent[]>([]);
   const [obstacle, setObstacle] = useState(false);
@@ -416,12 +422,13 @@ export function GameSecurityLab() {
           <i aria-hidden="true"><Gamepad2 size={14} /></i>
           <div>
             <strong>GAME SECURITY LAB</strong>
-            <h1>Understand the game. Research the process. Detect. Harden.</h1>
+            <h1>Entenda o jogo. Observe o processo. Detecte. Reforce.</h1>
           </div>
         </div>
         <div className="gsl-status">
-          <span data-ok="true"><Shield size={10} /> Lab games only</span>
-          <span><Lock size={10} /> no live titles</span>
+          <ProvenanceBadge kind="simulation" detail="engine fictícia do 0xLAB" />
+          <span data-ok="true"><Shield size={10} /> somente jogos do lab</span>
+          <span><Lock size={10} /> nenhum jogo real</span>
           <span><MemoryStick size={10} /> C / C++ / ASM</span>
           <span>RESEARCH / DEBUG</span>
         </div>
@@ -434,15 +441,15 @@ export function GameSecurityLab() {
           </button>
         ))}
         <div className="gsl-tabs-spacer" />
-        <small>own binaries · fictional AC</small>
+        <small>binários próprios · anti-cheat fictício</small>
       </nav>
 
       {view === "arena" ? (
         <section className="gsl-workbench gsl-split">
           <article className="gsl-panel">
-            <header className="gsl-head"><span>ARENA</span><small>WASD · educational process</small></header>
+            <header className="gsl-head"><span>ARENA</span><small>WASD · processo educacional</small></header>
             <ol className="gsl-flow">
-              {["Input", "Update", "Physics", "State", "Render", "Present"].map((step) => <li key={step}>{step}</li>)}
+              {["Entrada", "Atualização", "Física", "Estado", "Renderização", "Apresentação"].map((step) => <li key={step}>{step}</li>)}
             </ol>
             <div className="gsl-arena-stage">
               <GameWorldScene
@@ -464,13 +471,13 @@ export function GameSecurityLab() {
               </div>
             </div>
             <div className="gsl-actions">
-              <button className="gsl-btn" data-kind="ghost" type="button" onClick={() => setPaused((value) => !value)}>{paused ? "Resume loop" : "Pause loop"}</button>
-              <button className="gsl-btn" data-kind="ghost" type="button" onClick={() => pokeHealth(Math.max(0, local.health - 25))}>Poke health</button>
-              <button className="gsl-btn" data-kind="primary" type="button" onClick={fireDamage}>ApplyDamage</button>
+              <button className="gsl-btn" data-kind="ghost" type="button" onClick={() => setPaused((value) => !value)}>{paused ? "Retomar loop" : "Pausar loop"}</button>
+              <button className="gsl-btn" data-kind="ghost" type="button" onClick={() => pokeHealth(Math.max(0, local.health - 25))}>Alterar health</button>
+              <button className="gsl-btn" data-kind="primary" type="button" onClick={fireDamage}>Chamar ApplyDamage</button>
             </div>
           </article>
           <article className="gsl-panel gsl-inspector">
-            <header className="gsl-head"><span>ENTITY MEMORY</span><small>{selected.name} · {hexAddr(selected.address)}</small></header>
+            <header className="gsl-head"><span>MEMÓRIA DA ENTIDADE</span><small>{selected.name} · {hexAddr(selected.address)}</small></header>
             <div className="gsl-inspector-targets" aria-label="Memory inspector target">
               {entities.map((entity, index) => (
                 <button type="button" data-active={entity.id === selected.id} onClick={() => setSelectedId(entity.id)} key={entity.id}>
@@ -672,29 +679,14 @@ export function GameSecurityLab() {
       ) : null}
 
       {view === "hook" ? (
-        <section className="gsl-workbench gsl-split">
-          <article className="gsl-panel">
-            <header className="gsl-head"><span>INTERNAL vs EXTERNAL</span><small>lab processes</small></header>
-            <div className="gsl-triad">
-              <p><b>Internal</b> — módulo no mesmo address space do Arena. Ponteiros crus. Crash compartilhado.</p>
-              <p><b>External</b> — outro processo do laboratório lê via API de debug. Isolation maior, race com o frame.</p>
-              <p><b>Boundary</b> — um VA do jogo não é um ponteiro válido no tool até o par lab-game/lab-tool.</p>
-            </div>
-            <ol className="gsl-flow">
-              {hookSteps.map((step, index) => <li key={`${index}-${step}`} data-on={hooked}>{step}</li>)}
-            </ol>
-            <div className="gsl-actions">
-              <button className="gsl-btn" data-kind="primary" type="button" onClick={() => setHooked(true)}>Install lab hook</button>
-              <button className="gsl-btn" data-kind="ghost" type="button" onClick={() => setHooked(false)}>Remove hook</button>
-              <button className="gsl-btn" data-kind="ghost" type="button" onClick={fireDamage}>Call ApplyDamage</button>
-            </div>
-          </article>
-          <article className="gsl-panel">
-            <header className="gsl-head"><span>LOGGER</span><small>{hooked ? "armed" : "idle"}</small></header>
-            <pre className="gsl-console">{hookLog.join("\n")}</pre>
-            <p className="gsl-copy">DLL/IAT/trampoline são conceitos. O alvo é sempre o binário do laboratório — nunca um anti-cheat real.</p>
-          </article>
-        </section>
+        <HookFlowWorkbench
+          hooked={hooked}
+          health={local.health}
+          log={hookLog}
+          onInstall={() => setHooked(true)}
+          onRemove={() => setHooked(false)}
+          onInvoke={fireDamage}
+        />
       ) : null}
 
       {view === "anticheat" ? (
@@ -781,17 +773,15 @@ export function GameSecurityLab() {
       ) : null}
 
       {view === "challenges" ? (
-        <section className="gsl-workbench gsl-challenges">
-          {challenges.map((challenge) => (
-            <article className="gsl-panel" key={challenge.id}>
-              <header className="gsl-head"><span>LEVEL {challenge.level}</span></header>
-              <h2>{challenge.title}</h2>
-              <p className="gsl-copy">{challenge.prompt}</p>
-              <button className="gsl-btn" data-kind="ghost" type="button" onClick={() => setRevealId(challenge.id)}>Revelar gabarito</button>
-              {revealId === challenge.id ? <p className="gsl-ok">{challenge.reveal}</p> : null}
-            </article>
-          ))}
-        </section>
+        <InvestigationWorkbench
+          eyebrow="ROTEIRO DE INVESTIGAÇÃO"
+          title="Do estado da engine à evidência verificável."
+          description="Cada missão conecta objeto, representação, memória e comportamento observado na sandbox fictícia do 0xLAB."
+          scope="somente engine fictícia · nenhum jogo ou processo externo"
+          accent="var(--gsl)"
+          missions={challenges}
+          onOpenTool={changeView}
+        />
       ) : null}
 
       <footer className="gsl-footer">

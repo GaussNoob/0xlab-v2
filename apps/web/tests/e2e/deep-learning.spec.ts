@@ -27,10 +27,13 @@ test("turns the pointer topic into a deep interactive course lesson", async ({ p
 
   const guided = page.locator(".exercise-card").filter({ hasText: "Trace uma escrita indireta" });
   await guided.getByRole("button", { name: "Abrir hint 1" }).click();
-  await expect(guided.getByText("HINT 1", { exact: true })).toBeVisible();
-  await expect(guided.getByRole("button", { name: "Show Solution" })).toBeDisabled();
-  await guided.locator("textarea").fill("Vou validar NULL, registrar endereço e valor, incrementar o alvo e comparar memória antes e depois.");
-  await guided.getByRole("button", { name: "Show Solution" }).click();
+  await expect(guided.getByText("DICA 1", { exact: true })).toBeVisible();
+  await expect(guided.getByRole("button", { name: "Compilar e avaliar" })).toBeVisible();
+  await expect(guided.getByRole("button", { name: "Abrir no Playground" })).toBeVisible();
+  await expect(guided.getByText("automáticos no playground")).toBeVisible();
+  await expect(guided.getByRole("button", { name: "Mostrar solução" })).toBeDisabled();
+  await guided.locator(".exercise-attempt textarea").fill("Vou validar NULL, registrar endereço e valor, incrementar o alvo e comparar memória antes e depois.");
+  await guided.getByRole("button", { name: "Mostrar solução" }).click();
   await expect(guided.getByText("Solução comentada", { exact: true })).toBeVisible();
 
   await page.getByRole("heading", { name: "Dois objetos, um endereço que cria a ligação" }).scrollIntoViewIfNeeded();
@@ -40,7 +43,7 @@ test("turns the pointer topic into a deep interactive course lesson", async ({ p
 test("hands executable lesson code to the playground", async ({ page }) => {
   await page.goto("/learn/c/c-pointers/pointers");
   const addressExample = page.locator(".lesson-example").filter({ hasText: "01_address.c" });
-  await addressExample.getByRole("button", { name: "Open in Playground" }).click();
+  await addressExample.getByRole("button", { name: "Abrir no Playground" }).click();
   await expect(page).toHaveURL(/\/playground\?source=lesson/);
   await expect(page.locator(".explorer-files")).toContainText("01_address.c");
   await expect(page.locator(".monaco-editor .view-lines")).toContainText("int value = 10");

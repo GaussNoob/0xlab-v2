@@ -126,6 +126,37 @@ export const reviewCards: readonly ReviewCardDefinition[] = [
     prompt: "O Mini Anti-Cheat naive aceita um teleport com health legal. Qual invariante faltou, e qual é o objetivo do exercício depois de demonstrar o miss?",
     answer: "O detector naive só olha faixa/heal de health. Deslocamento maior que vmax·dt é a fraqueza proposital. O Bypass Research Lab pede encontrar esse buraco no AC fictício e então ligar o modo strong (sanity de velocidade + correlação de input). Não há exercício contra BattlEye, EAC ou Vanguard.",
     evidence: ["teleport miss no modo naive", "SpeedHack no modo strong", "WASD legal sem falso positivo"]
+  },
+  {
+    id: "c-first-program",
+    topic: "Estrutura de um programa C",
+    track: "C / Fundamentos",
+    href: "/learn/c/c-syntax/estrutura-do-programa",
+    prompt: "Por que um arquivo C pode compilar com cc -c e ainda assim o linker recusar um executável? O que cada etapa realmente exige?",
+    code: `void greet(void) { printf("hello\\n"); }`,
+    language: "c",
+    answer: "cc -c produz um objeto com o símbolo greet e não precisa de main. Pedir um executável faz o linker procurar o ponto de entrada hosted. A correção é definir exatamente uma main e ligar as unidades que ela chama. Compile e link são falhas diferentes.",
+    evidence: ["objeto sem main", "undefined reference to main", "uma definição de main"]
+  },
+  {
+    id: "malloc-realloc",
+    topic: "realloc transacional",
+    track: "C / Memória",
+    href: "/learn/c/c-memory/malloc-calloc-realloc-free",
+    prompt: "Por que `p = realloc(p, n)` é um defeito clássico quando realloc falha, e qual o padrão que preserva o bloco antigo?",
+    code: `p = realloc(p, n);`,
+    language: "c",
+    answer: "Se realloc falha, devolve NULL e o bloco original continua válido. Sobrescrever p perde o único ponteiro daquele bloco — leak imediato. Guarde o resultado em um temporário, publique p só após sucesso, e trate NULL como erro da API.",
+    evidence: ["temporário", "bloco antigo vivo na falha", "teste com allocator que falha"]
+  },
+  {
+    id: "cpp-virtual-dtor",
+    topic: "Destructor virtual",
+    track: "C++ / OOP",
+    href: "/learn/cpp/cpp-oop/virtual-e-override",
+    prompt: "Por que `delete (Base*)derived` sem destructor virtual na base é undefined behavior, mesmo quando o derivado 'só tem um int'?",
+    answer: "Sem destructor virtual, delete pela base chama só ~Base e não ~Derived: recursos do derivado não são liberados e o comportamento é indefinido. Hierarquia usada via ponteiro de base precisa de virtual ~Base() ou de uma base com destructor protected e não deletável pelo usuário.",
+    evidence: ["tipo dinâmico", "ordem de destruição", "RAII do derivado"]
   }
 ] as const;
 

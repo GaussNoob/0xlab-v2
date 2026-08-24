@@ -1,7 +1,7 @@
 "use client";
 
 import Editor, { type BeforeMount, type Monaco, type OnMount } from "@monaco-editor/react";
-import type { CompilerDiagnostic, CreateExecutionResponse, ExecutionJob, ExecutionResult, Language } from "@0xlab/contracts";
+import type { CompilerDiagnostic, ExecutionJob, ExecutionResult, Language } from "@0xlab/contracts";
 import {
   AlertTriangle,
   Braces,
@@ -12,6 +12,7 @@ import {
   Copy,
   FileCode2,
   FilePlus2,
+  FlaskConical,
   FolderOpen,
   Gauge,
   LoaderCircle,
@@ -28,6 +29,14 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { editor as MonacoEditor } from "monaco-editor";
+import { executeSandbox } from "@/lib/sandbox-execution";
+import {
+  CODE_IMPORT_KEY,
+  groupTestsByStdin,
+  judgeCheck,
+  type CheckVerdict,
+  type ExerciseHandoff
+} from "@/modules/learning/exercise-sandbox";
 import { installCCppIntelliSense } from "@/components/playground/c-cpp-intellisense";
 
 interface WorkspaceFile {
@@ -41,6 +50,7 @@ interface ImportedLessonCode {
   readonly filename?: unknown;
   readonly language?: unknown;
   readonly destination?: unknown;
+  readonly exercise?: ExerciseHandoff;
 }
 
 const C_TEMPLATE = `#include <stdio.h>
@@ -94,6 +104,9 @@ export function CodeWorkbench() {
   const [isRunning, setIsRunning] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [editorFontSize, setEditorFontSize] = useState(16);
+  const [exercise, setExercise] = useState<ExerciseHandoff | null>(null);
+  const [verdicts, setVerdicts] = useState<readonly CheckVerdict[] | null>(null);
+  const [isEvaluating, setIsEvaluating] = useState(false);
   const editorRef = useRef<MonacoEditor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<Monaco | null>(null);
 
@@ -177,7 +190,7 @@ export function CodeWorkbench() {
   }, []);
 
   useEffect(() => {
-    const serialized = window.sessionStorage.getItem("0xlab.code-import");
+    const serialized = window.sessionStorage.getItem(CODE_IMPORT_KEY);
     if (!serialized) return;
     try {
       const imported = JSON.parse(serialized) as ImportedLessonCode;
@@ -196,10 +209,12 @@ export function CodeWorkbench() {
       setActiveFileId("lesson-import");
       setJob(null);
       setRequestError(null);
+      setExercise(imported.exercise?.tests?.length ? imported.exercise : null);
+      setVerdicts(null);
     } catch {
       // A malformed handoff should never prevent the playground from opening.
     } finally {
-      window.sessionStorage.removeItem("0xlab.code-import");
+      window.sessionStorage.removeItem(CODE_IMPORT_KEY);
     }
   }, []);
 
@@ -270,44 +285,76 @@ export function CodeWorkbench() {
   }
 
   async function runCode() {
-    if (target === "windows" || isRunning) return;
+    if (target === "windows" || isRunning || isEvaluating) return;
     setIsRunning(true);
     setRequestError(null);
     setJob(null);
     setOutputTab("terminal");
     try {
-      const response = await fetch("/api/executions", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          language,
-          compiler,
-          target: "linux",
-          files: files.map(({ name, content }) => ({ name, content })),
-          flags,
-          stdin: ""
-        })
+      const nextJob = await executeSandbox({
+        language,
+        compiler,
+        flags,
+        files: files.map(({ name, content }) => ({ name, content })),
+        stdin: "",
+        onJob: setJob
       });
-      const created = await response.json() as CreateExecutionResponse | { error?: string };
-      if (!response.ok || !("jobId" in created)) throw new Error("error" in created ? created.error : "Execution could not be created.");
-
-      for (let attempt = 0; attempt < 90; attempt += 1) {
-        await new Promise((resolve) => window.setTimeout(resolve, 350));
-        const pollResponse = await fetch(`/api/executions/${created.jobId}`, { cache: "no-store" });
-        const nextJob = await pollResponse.json() as ExecutionJob | { error?: string };
-        if (!pollResponse.ok || !("status" in nextJob)) throw new Error("error" in nextJob ? nextJob.error : "Execution status unavailable.");
-        setJob(nextJob);
-        if (nextJob.status === "completed" || nextJob.status === "failed") {
-          if (nextJob.result?.diagnostics.length) setOutputTab("problems");
-          else if (nextJob.result?.analysis.category !== "success") setOutputTab("analysis");
-          return;
-        }
-      }
-      throw new Error("Execution status timed out.");
+      setJob(nextJob);
+      if (nextJob.result?.diagnostics.length) setOutputTab("problems");
+      else if (nextJob.result?.analysis.category !== "success") setOutputTab("analysis");
     } catch (error) {
       setRequestError(error instanceof Error ? error.message : "Unable to execute code.");
     } finally {
       setIsRunning(false);
+    }
+  }
+
+  async function evaluateExercise() {
+    if (!exercise || isEvaluating || isRunning) return;
+    const automatic = exercise.tests.filter((test) => test.check);
+    if (!automatic.length) return;
+    setIsEvaluating(true);
+    setRequestError(null);
+    setOutputTab("terminal");
+    const next: CheckVerdict[] = exercise.tests.map((test, index) => ({
+      index,
+      label: test.label,
+      passed: false,
+      automatic: Boolean(test.check),
+      detail: test.check ? "Na fila do sandbox…" : "Caso manual da aula."
+    }));
+    setVerdicts(next);
+    try {
+      for (const group of groupTestsByStdin(exercise.tests)) {
+        const nextJob = await executeSandbox({
+          language,
+          compiler,
+          flags,
+          files: files.map(({ name, content }) => ({ name, content })),
+          stdin: group.stdin,
+          onJob: setJob
+        });
+        setJob(nextJob);
+        const result = nextJob.result;
+        for (const { index, test } of group.tests) {
+          if (!test.check) continue;
+          if (!result) {
+            next[index] = { index, label: test.label, passed: false, automatic: true, detail: nextJob.error ?? "Sem resultado do runner." };
+            continue;
+          }
+          const judged = judgeCheck(result, test.check);
+          next[index] = { index, label: test.label, passed: judged.passed, automatic: true, detail: judged.detail };
+        }
+        setVerdicts([...next]);
+      }
+      const passed = next.filter((verdict) => verdict.automatic).every((verdict) => verdict.passed);
+      if (passed) {
+        recordLessonAttempt(exercise.lessonId, exercise.exerciseId);
+      }
+    } catch (error) {
+      setRequestError(error instanceof Error ? error.message : "Unable to execute code.");
+    } finally {
+      setIsEvaluating(false);
     }
   }
 
@@ -335,11 +382,17 @@ export function CodeWorkbench() {
         </button>
         <span className="toolbar-spacer" />
         <span className="sandbox-indicator"><ShieldCheck size={12} /> ephemeral · net off</span>
-        <button className="run-button" id="run-code" type="button" onClick={runCode} disabled={isRunning || target === "windows"}>
+        <button className="run-button" id="run-code" type="button" onClick={runCode} disabled={isRunning || isEvaluating || target === "windows"}>
           {isRunning ? <LoaderCircle className="spin" size={13} /> : <Play size={12} fill="currentColor" />}
           {isRunning ? (job?.status === "queued" ? "Na fila" : "Executando") : "Compilar e executar"}
           <kbd>Ctrl ↵</kbd>
         </button>
+        {exercise ? (
+          <button className="run-button exercise-run" type="button" onClick={() => void evaluateExercise()} disabled={isRunning || isEvaluating || target === "windows"}>
+            {isEvaluating ? <LoaderCircle className="spin" size={13} /> : <FlaskConical size={12} />}
+            {isEvaluating ? "Avaliando aula…" : "Avaliar exercício"}
+          </button>
+        ) : null}
       </header>
 
       {showSettings ? (
@@ -360,6 +413,27 @@ export function CodeWorkbench() {
         </div>
       ) : null}
 
+      {exercise ? (
+        <aside className="exercise-eval-banner" aria-label={`Exercício ${exercise.title}`}>
+          <header>
+            <FlaskConical size={13} />
+            <strong>{exercise.title}</strong>
+            <small>{exercise.tests.filter((test) => test.check).length} casos automáticos</small>
+          </header>
+          <ol>
+            {exercise.tests.map((test, index) => {
+              const verdict = verdicts?.find((item) => item.index === index);
+              return (
+                <li data-status={verdict ? (verdict.automatic ? (verdict.passed ? "pass" : "fail") : "manual") : (test.check ? "auto" : "manual")} key={`${test.label}-${index}`}>
+                  <span>{test.label}</span>
+                  <p>{verdict?.detail ?? test.requirement}</p>
+                </li>
+              );
+            })}
+          </ol>
+        </aside>
+      ) : null}
+
       {target === "windows" ? (
         <div className="target-notice"><AlertTriangle size={13} /><span>O conteúdo Win32 está disponível para comparação, mas execução nativa requer um worker Windows isolado. Nenhuma compatibilidade é simulada.</span></div>
       ) : null}
@@ -367,7 +441,7 @@ export function CodeWorkbench() {
       <div className="ide-body">
         <aside className="file-explorer">
           <header><span>Workspace</span><button type="button" onClick={addFile} title="Novo arquivo"><FilePlus2 size={12} /></button></header>
-          <div className="explorer-folder"><ChevronDown size={10} /><FolderOpen size={12} /><span>pointer-lab</span></div>
+          <div className="explorer-folder"><ChevronDown size={10} /><FolderOpen size={12} /><span>{exercise ? "exercise" : "pointer-lab"}</span></div>
           <div className="explorer-files">
             {files.map((file) => (
               <button type="button" data-active={activeFileId === file.id} onClick={() => setActiveFileId(file.id)} key={file.id}>
@@ -457,6 +531,18 @@ export function CodeWorkbench() {
       />
     </div>
   );
+}
+
+function recordLessonAttempt(lessonId: string, exerciseId: string) {
+  const key = `0xlab.competence.${lessonId}`;
+  try {
+    const current = JSON.parse(window.localStorage.getItem(key) ?? "{}") as { attempts?: string[] };
+    const attempts = [...new Set([...(current.attempts ?? []), exerciseId])];
+    window.localStorage.setItem(key, JSON.stringify({ ...current, attempts }));
+    window.dispatchEvent(new CustomEvent("0xlab:lesson-evidence", { detail: { lessonId, evidence: { ...current, attempts } } }));
+  } catch {
+    window.localStorage.setItem(key, JSON.stringify({ attempts: [exerciseId] }));
+  }
 }
 
 interface OutputPanelProps {

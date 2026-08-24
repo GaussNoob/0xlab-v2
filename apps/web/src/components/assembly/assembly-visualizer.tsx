@@ -16,6 +16,7 @@ import {
   StepForward
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { ProvenanceBadge } from "@/components/ui/lab-system";
 
 type RegisterName = "RAX" | "RBX" | "RCX" | "RDX" | "RSI" | "RDI" | "RSP" | "RBP" | "RIP" | "R8" | "R9" | "R10" | "R11" | "R12" | "R13" | "R14" | "R15";
 type FlagName = "ZF" | "CF" | "OF" | "SF" | "PF";
@@ -103,6 +104,19 @@ const scenarios: Readonly<Record<ScenarioId, Scenario>> = {
 
 const registerOrder: readonly RegisterName[] = ["RAX", "RBX", "RCX", "RDX", "RSI", "RDI", "R8", "R9", "R10", "R11", "R12", "R13", "R14", "R15", "RSP", "RBP", "RIP"];
 const flagOrder: readonly FlagName[] = ["ZF", "CF", "OF", "SF", "PF"];
+const registerAliases: Readonly<Record<RegisterName, readonly string[]>> = {
+  RAX: ["rax", "eax", "ax", "al"], RBX: ["rbx", "ebx", "bx", "bl"], RCX: ["rcx", "ecx", "cx", "cl"], RDX: ["rdx", "edx", "dx", "dl"],
+  RSI: ["rsi", "esi", "si", "sil"], RDI: ["rdi", "edi", "di", "dil"], RSP: ["rsp", "esp", "sp", "spl"], RBP: ["rbp", "ebp", "bp", "bpl"],
+  RIP: ["rip", "eip"], R8: ["r8", "r8d", "r8w", "r8b"], R9: ["r9", "r9d", "r9w", "r9b"], R10: ["r10", "r10d", "r10w", "r10b"],
+  R11: ["r11", "r11d", "r11w", "r11b"], R12: ["r12", "r12d", "r12w", "r12b"], R13: ["r13", "r13d", "r13w", "r13b"],
+  R14: ["r14", "r14d", "r14w", "r14b"], R15: ["r15", "r15d", "r15w", "r15b"]
+};
+
+function instructionRegisters(instruction: string | undefined): ReadonlySet<RegisterName> {
+  if (!instruction) return new Set();
+  const source = ` ${instruction.toLowerCase().replaceAll("%", "")} `;
+  return new Set(registerOrder.filter((register) => registerAliases[register].some((alias) => new RegExp(`\\b${alias}\\b`).test(source))));
+}
 
 function normalizeAddress(value: string): string {
   const normalized = value.replaceAll("`", "").toLowerCase().replace(/^0x0+/, "0x");
@@ -131,6 +145,7 @@ export function AssemblyVisualizer() {
   const [syntax, setSyntax] = useState<"intel" | "att">("intel");
   const [architecture, setArchitecture] = useState<"x86-64" | "x86">("x86-64");
   const [assembler, setAssembler] = useState<"NASM" | "MASM" | "GAS">("NASM");
+  const [hoveredInstructionIndex, setHoveredInstructionIndex] = useState<number | null>(null);
   const scenario = scenarios[scenarioId];
 
   useEffect(() => {
@@ -187,6 +202,11 @@ export function AssemblyVisualizer() {
   const highlightedIndex = cursor < scenario.instructions.length - 1 ? cursor + 1 : -1;
   const modifiedRegisters = new Set(Object.keys(executed?.effects ?? {}));
   const modifiedFlags = new Set(Object.keys(executed?.flagEffects ?? {}));
+  const hoveredInstruction = hoveredInstructionIndex === null ? undefined : scenario.instructions[hoveredInstructionIndex];
+  const involvedRegisters = useMemo(
+    () => instructionRegisters(hoveredInstruction ? (syntax === "intel" ? hoveredInstruction.intel : hoveredInstruction.att) : undefined),
+    [hoveredInstruction, syntax]
+  );
 
   function reset() { setCursor(-1); setPlaying(false); }
   function changeScenario(id: ScenarioId) {
@@ -214,7 +234,7 @@ export function AssemblyVisualizer() {
   return (
     <div className="assembly-lab-shell">
       <header className="assembly-tool-header">
-        <div><span className="eyebrow">Assembly Visualizer</span><h1>Execute a instrução. Observe o estado.</h1></div>
+        <div><span className="eyebrow">Visualizador de Assembly</span><h1>Execute a instrução. Observe o estado.</h1></div>
         <div className="assembly-config">
           <label>ARCH<select value={architecture} onChange={(event) => setArchitecture(event.target.value as "x86-64" | "x86")}><option>x86-64</option><option>x86</option></select></label>
           <label>SYNTAX<select value={syntax} onChange={(event) => changeSyntax(event.target.value as "intel" | "att")}><option value="intel">Intel</option><option value="att">AT&amp;T</option></select></label>
@@ -223,54 +243,55 @@ export function AssemblyVisualizer() {
       </header>
 
       <div className="assembly-context-bar">
-        <span><CircleDot size={10} /> deterministic CPU model</span><span><Cpu size={10} /> {architecture}</span><span><Binary size={10} /> {syntax === "intel" ? "Intel syntax" : "AT&T syntax"}</span><span><Layers3 size={10} /> little endian</span><strong>{cursor < 0 ? "READY" : `STEP ${cursor + 1}/${scenario.instructions.length}`}</strong>
+        <ProvenanceBadge kind="model" detail="CPU determinística, sem precisão de ciclo" /><span><Cpu size={10} /> {architecture}</span><span><Binary size={10} /> {syntax === "intel" ? "sintaxe Intel" : "sintaxe AT&T"}</span><span><Layers3 size={10} /> little-endian</span><strong>{cursor < 0 ? "PRONTO" : `ETAPA ${cursor + 1}/${scenario.instructions.length}`}</strong>
       </div>
 
       <main className="assembly-workbench">
         <aside className="asm-scenario-panel">
-          <header>PROGRAMS <span>03</span></header>
+          <header>PROGRAMAS <span>03</span></header>
           {(Object.keys(scenarios) as ScenarioId[]).map((id, index) => <button type="button" data-active={scenarioId === id} onClick={() => changeScenario(id)} key={id}><span>0{index + 1}</span><div><strong>{scenarios[id].label}</strong><small>{scenarios[id].subtitle}</small></div><ChevronRight size={11} /></button>)}
-          <section className="asm-source-link"><header><Braces size={11} />SOURCE MODEL</header><code>{scenario.source}</code><div><ArrowDownToLine size={11} /><span>compiler lowers source into ABI-conformant instructions</span></div></section>
-          <section className="asm-legend"><header>TRACE LEGEND</header><p><i className="changed" />modified this step</p><p><i className="accessed" />memory accessed</p><p><i className="current" />current RIP</p></section>
+          <section className="asm-source-link"><header><Braces size={11} />MODELO DO SOURCE</header><code>{scenario.source}</code><div><ArrowDownToLine size={11} /><span>o compilador reduz o source a instruções compatíveis com a ABI</span></div></section>
+          <section className="asm-legend"><header>LEGENDA DO TRACE</header><p><i className="changed" />alterado nesta etapa</p><p><i className="accessed" />memória acessada</p><p><i className="current" />RIP atual</p></section>
         </aside>
 
         <section className="asm-code-panel">
-          <header><span>CODE</span><small>{scenarioId}.asm · .text · {assembler.toLowerCase()}</small></header>
-          <div className="asm-code-head"><span>ADDRESS</span><span>BYTES</span><span>INSTRUCTION</span></div>
+          <header><span>CÓDIGO</span><small>{scenarioId}.asm · .text · {assembler.toLowerCase()}</small></header>
+          <div className="asm-code-head"><span>ENDEREÇO</span><span>BYTES</span><span>INSTRUÇÃO</span></div>
           <div className="asm-code-lines">
             {scenario.instructions.map((instruction, index) => {
               const instructionText = syntax === "intel" ? instruction.intel : instruction.att;
               const [mnemonic, ...operands] = instructionText.split(" ");
-              return <button type="button" data-current={highlightedIndex === index} data-executed={cursor >= index} onClick={() => { setCursor(index - 1); setPlaying(false); }} key={instruction.address}><span className="rip-marker">{highlightedIndex === index ? <Play size={8} fill="currentColor" /> : null}</span><code>{instruction.address}</code><code>{instruction.bytes}</code><span><b>{mnemonic}</b> {operands.join(" ")}</span></button>;
+              return <button type="button" data-current={highlightedIndex === index} data-executed={cursor >= index} onPointerEnter={() => setHoveredInstructionIndex(index)} onPointerLeave={() => setHoveredInstructionIndex(null)} onFocus={() => setHoveredInstructionIndex(index)} onBlur={() => setHoveredInstructionIndex(null)} onClick={() => { setCursor(index - 1); setPlaying(false); }} key={instruction.address}><span className="rip-marker">{highlightedIndex === index ? <Play size={8} fill="currentColor" /> : null}</span><code>{instruction.address}</code><code>{instruction.bytes}</code><span><b>{mnemonic}</b> {operands.join(" ")}</span></button>;
             })}
           </div>
-          <div className="asm-explanation"><span>{cursor < 0 ? "00" : String(cursor + 1).padStart(2, "0")}</span><div><strong>{executed ? executed.intel : "Pronto para executar"}</strong><p>{executed?.note ?? "Step Into executa a instrução destacada e congela todo o estado observável."}</p></div></div>
-          <div className="asm-memory-access" data-active={Boolean(executed?.memory)}><span>MEMORY BUS</span><code>{executed?.memory ?? "no memory access in current step"}</code></div>
+          <div className="asm-explanation"><span>{cursor < 0 ? "00" : String(cursor + 1).padStart(2, "0")}</span><div><strong>{executed ? executed.intel : "Pronto para executar"}</strong><p>{executed?.note ?? "Entrar executa a instrução destacada e congela todo o estado observável."}</p></div></div>
+          <div className="asm-memory-access" data-active={Boolean(executed?.memory)}><span>BARRAMENTO DE MEMÓRIA</span><code>{executed?.memory ?? "nenhum acesso à memória nesta etapa"}</code></div>
         </section>
 
         <aside className="asm-state-panel">
-          <section className="register-panel"><header><Cpu size={12} /><span>REGISTERS</span><small>{architecture}</small></header><div>{registerOrder.map((register) => {
+          <section className="register-panel"><header><Cpu size={12} /><span>REGISTRADORES</span><small>{involvedRegisters.size ? "operandos destacados" : architecture}</small></header><div>{registerOrder.map((register) => {
             const x86Unavailable = architecture === "x86" && register.startsWith("R") && !["RAX", "RBX", "RCX", "RDX", "RSI", "RDI", "RSP", "RBP", "RIP"].includes(register);
-            return <p data-changed={modifiedRegisters.has(register)} data-disabled={x86Unavailable} key={register}><span>{registerLabel(register, architecture)}</span><code>{x86Unavailable ? "—" : formatRegisterValue(state.registers[register], architecture)}</code></p>;
+            const displayedValue = x86Unavailable ? "—" : formatRegisterValue(state.registers[register], architecture);
+            return <p data-changed={modifiedRegisters.has(register)} data-involved={involvedRegisters.has(register)} data-disabled={x86Unavailable} title={`${registerLabel(register, architecture)} ${displayedValue}`} key={register}><span>{registerLabel(register, architecture)}</span><code>{displayedValue}</code></p>;
           })}</div></section>
-          <section className="flag-panel"><header><Flag size={12} /><span>RFLAGS</span><small>status bits</small></header><div>{flagOrder.map((flag) => <p data-changed={modifiedFlags.has(flag)} key={flag}><span>{flag}</span><b>{state.flags[flag]}</b></p>)}</div></section>
+          <section className="flag-panel"><header><Flag size={12} /><span>RFLAGS</span><small>bits de estado</small></header><div>{flagOrder.map((flag) => <p data-changed={modifiedFlags.has(flag)} key={flag}><span>{flag}</span><b>{state.flags[flag]}</b></p>)}</div></section>
         </aside>
 
         <section className="asm-stack-panel">
-          <header><Layers3 size={12} /><span>STACK</span><small>grows toward lower addresses ↓</small></header>
+          <header><Layers3 size={12} /><span>STACK</span><small>cresce para endereços menores ↓</small></header>
           <div>{state.stack.length ? state.stack.map((item) => <p data-accessed={executed?.stack?.address === item.address} key={`${item.address}-${item.label}`}><code>{item.address}</code><code>{item.value}</code><span>{item.label}</span>{normalizeAddress(item.address) === normalizeAddress(state.registers.RSP) ? <b>← RSP</b> : null}</p>) : <div className="empty-stack">stack frame returned to caller</div>}</div>
         </section>
       </main>
 
       <footer className="assembly-controls">
         <div className="assembly-transport">
-          <button type="button" onClick={reset}><RotateCcw size={12} />Reset</button>
-          <button type="button" onClick={stepInto} disabled={cursor >= scenario.instructions.length - 1}><StepForward size={12} />Step Into <kbd>F7</kbd></button>
-          <button type="button" onClick={stepOver} disabled={cursor >= scenario.instructions.length - 1}><FastForward size={12} />Step Over <kbd>F8</kbd></button>
-          <button className="continue-button" type="button" onClick={() => setPlaying((value) => !value)} disabled={cursor >= scenario.instructions.length - 1}>{playing ? <Pause size={12} fill="currentColor" /> : <Play size={12} fill="currentColor" />}{playing ? "Pause" : "Continue"} <kbd>F5</kbd></button>
+          <button type="button" onClick={reset}><RotateCcw size={12} />Reiniciar</button>
+          <button type="button" onClick={stepInto} disabled={cursor >= scenario.instructions.length - 1}><StepForward size={12} />Entrar <kbd>F7</kbd></button>
+          <button type="button" onClick={stepOver} disabled={cursor >= scenario.instructions.length - 1}><FastForward size={12} />Avançar sobre <kbd>F8</kbd></button>
+          <button className="continue-button" type="button" onClick={() => setPlaying((value) => !value)} disabled={cursor >= scenario.instructions.length - 1}>{playing ? <Pause size={12} fill="currentColor" /> : <Play size={12} fill="currentColor" />}{playing ? "Pausar" : "Continuar"} <kbd>F5</kbd></button>
         </div>
         <div className="assembly-timeline">{scenario.instructions.map((instruction, index) => <button type="button" aria-label={`Ir para ${instruction.address}`} data-active={index <= cursor} data-current={index === highlightedIndex} onClick={() => { setCursor(index); setPlaying(false); }} key={instruction.address}><i /><span>{index + 1}</span></button>)}</div>
-        <span className="cpu-cycle"><CircleDot size={9} /> educational · not cycle accurate</span>
+        <span className="cpu-cycle"><CircleDot size={9} /> modelo educacional · sem precisão de ciclo</span>
       </footer>
     </div>
   );

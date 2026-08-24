@@ -1,3 +1,4 @@
+import { gsecToolsStudios } from "./gsec-tools-studios";
 import { guide, type GuideMap } from "./types";
 
 export const gameSecurityGuides: GuideMap = {
@@ -376,7 +377,9 @@ Cmd poll_keys(const bool keys[256]) {
       "external tools": "Outro processo. Precisa de handle com direitos de debug no alvo próprio. Cada read atravessa o kernel. Mais isolado, mais sujeito a racing com o frame.",
       "process boundary": "Espaços de endereço não compartilham ponteiros crus. Um endereço válido no jogo é um número sem sentido no tool até haver ReadProcessMemory educacional no par lab-game/lab-tool.",
       "function hook": "Substitui o prólogo ou o ponteiro da função por um wrapper que registra argumentos e chama o original. No lab, ApplyDamage passa pelo logger.",
-      "IAT trampoline": "IAT redireciona imports; trampoline guarda bytes originais e salta de volta. A aula mostra o fluxo, não um injector genérico para software alheio."
+      "IAT trampoline": "IAT redireciona imports; trampoline guarda bytes originais e salta de volta. A aula mostra o fluxo, não um injector genérico para software alheio.",
+      "calling original": "O wrapper existe para observar e devolver o controle. Copie argumentos para o log; passe os originais adiante. Mutar amount antes de orig mistura pesquisa com cheat e quebra o Mini AC.",
+      "hook restore": "Guarde o slot, instale, meça, restaure. Sem backup o patch é permanente e você perde o A/B. Telemetria hook_installed/hook_restored alimenta o AC fictício."
     },
     code: {
       language: "cpp",
@@ -420,7 +423,8 @@ void install_lab_hook() { apply_damage = hooked_damage; }`,
         "Classifique a ferramenta como internal e liste um risco (crash compartilhado)."
       ],
       evidence: "Diagrama Original→Hook→Logger→Original, log e o estado health depois da chamada."
-    }
+    },
+    examplesByTopic: gsecToolsStudios
   }),
 
   "gsec-assembly": guide({

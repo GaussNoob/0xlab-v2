@@ -12,7 +12,9 @@ export const memoryNetworkGuides: GuideMap = {
       binary: "Binário torna explícitos bits de sinal, máscaras e potências de dois. Shifts só fazem sentido quando largura e signedness do operando estão definidos.",
       hex: "Um byte cabe em dois dígitos hexadecimais. Dumps agrupam bytes; endereços em hex não indicam, por si só, o conteúdo ou a validade da região.",
       endian: "Em little endian, o byte menos significativo ocupa o menor endereço; em big endian ocorre o inverso. Protocolos frequentemente definem network byte order como big endian.",
-      alignment: "Alinhamento restringe o endereço inicial de um objeto. O compilador insere padding para satisfazer a ABI e permitir loads eficientes ou obrigatórios pela ISA."
+      alignment: "Alinhamento restringe o endereço inicial de um objeto. O compilador insere padding para satisfazer a ABI e permitir loads eficientes ou obrigatórios pela ISA.",
+      "physical memory": "RAM é dividida conceitualmente em frames que backing mappings virtuais; controladores e caches transportam linhas até a CPU. Aplicações comuns não possuem nem observam um frame físico estável.",
+      "cache line layout": "Objetos vizinhos podem compartilhar uma cache line. Offset, padding e stride determinam quantos bytes úteis cada fetch traz e se threads escrevem a mesma linha por false sharing."
     },
     code: { language: "c", filename: "layout.c", source: `#include <stdint.h>
 #include <stddef.h>
@@ -47,7 +49,14 @@ _Static_assert(offsetof(struct Packet, length) % _Alignof(uint32_t) == 0,
       stack: "Frames guardam retornos, registradores preservados e locais que não ficaram em registradores. Stack overflow é esgotamento da região ou corrupção de seus limites.",
       heap: "O heap fornece lifetime dinâmico. malloc/new devolvem blocos de um allocator, que por sua vez obtém páginas do sistema e mantém metadados.",
       pages: "Page tables traduzem números de página virtual para frames e atributos. O TLB guarda traduções recentes para evitar percorrer tabelas a cada acesso.",
-      protection: "Permissões R/W/X são verificadas por página. Uma violação produz fault; DEP/NX impede executar páginas tratadas apenas como dados."
+      protection: "Permissões R/W/X são verificadas por página. Uma violação produz fault; DEP/NX impede executar páginas tratadas apenas como dados.",
+      "virtual addresses": "Um pointer de processo representa virtual address sujeito a canonicality, mapping, permission e object lifetime. Seu valor não revela sozinho RAM, page size ou se o acesso será válido.",
+      "physical frames": "Frame físico é o destino de uma tradução presente. Diferentes VAs podem compartilhar frame, e o kernel pode trocar sua residency; apenas o offset dentro da página é preservado diretamente.",
+      "address spaces": "Cada processo tem um conjunto próprio de mappings para executable image, modules, heap, files e thread stacks. Sharing acontece por backing comum criado explicitamente pelo kernel.",
+      "page tables": "Tabelas hierárquicas usam campos do VA como índices até uma leaf. Níveis ausentes ou attributes incompatíveis geram fault; o número de níveis depende do modo arquitetural.",
+      PTE: "A leaf PTE combina physical frame number com bits como Present, R/W, U/S, NX, Accessed e Dirty. O SO interpreta bits adicionais, portanto não trate um layout específico como portátil.",
+      TLB: "TLB é cache de traduções e permissions. Hit evita o page walk; miss não significa page fault — a MMU pode encontrar uma PTE válida e preencher a entrada.",
+      "page faults": "Fault carrega virtual address e causa conceitual: ausência, protection, COW ou guard. Kernel pode resolver e reiniciar a instrução ou entregar exception/signal ao processo."
     },
     code: { language: "c", filename: "regions.c", source: `#include <stdio.h>
 #include <stdlib.h>
@@ -166,7 +175,10 @@ Payload   48 45 4c 4c 4f                         HELLO`, explanation: "Leia de f
       sockets: "Um socket TCP é identificado pela tupla de endereços e portas. Accept cria um novo socket conectado; o listener continua aceitando outros fluxos.",
       select: "select modifica conjuntos e tem custo de cópia/varredura proporcional ao maior descritor. É simples e portátil, mas exige reconstruir estado a cada iteração.",
       epoll: "epoll mantém uma interest list no kernel. Em edge-triggered, drene até EAGAIN; em level-triggered, o evento persiste enquanto houver trabalho.",
-      IOCP: "IOCP é completion-based: poste operações overlapped e consuma conclusões. Buffer e OVERLAPPED precisam permanecer vivos até a conclusão."
+      IOCP: "IOCP é completion-based: poste operações overlapped e consuma conclusões. Buffer e OVERLAPPED precisam permanecer vivos até a conclusão.",
+      "Winsock lifecycle": "No Windows, WSAStartup negocia a versão Winsock usada pelo processo e WSACleanup encerra essa referência. Criação, bind/connect, transfer, shutdown e closesocket formam um lifecycle com ownership explícito.",
+      "SOCKET vs HANDLE": "SOCKET é um tipo opaco de Winsock e usa INVALID_SOCKET, SOCKET_ERROR e closesocket. Embora algumas APIs de I/O aceitem sockets, não trate SOCKET genericamente como HANDLE nem chame CloseHandle.",
+      "WSA errors and shutdown": "Após SOCKET_ERROR, capture WSAGetLastError antes de outra chamada. shutdown encerra direções do fluxo, enquanto closesocket libera o endpoint; EOF, reset, would-block e timeout são estados diferentes."
     },
     code: { language: "c", filename: "stream-read.c", source: `size_t used = 0;
 while (used < frame_size) {

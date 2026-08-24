@@ -2,6 +2,7 @@
 
 import * as THREE from "three";
 import { useEffect, useRef } from "react";
+import { createVisibilityAwareAnimationLoop } from "@/lib/visibility-aware-raf";
 
 export interface SceneObject {
   readonly id: string;
@@ -134,7 +135,6 @@ export function MemoryScene({ objects, edge }: MemorySceneProps) {
     resize();
 
     let frame = 0;
-    let raf = 0;
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     function render() {
       frame += 1;
@@ -142,12 +142,11 @@ export function MemoryScene({ objects, edge }: MemorySceneProps) {
       if (!reduceMotion) camera.position.x = Math.sin(frame * 0.002) * 0.15;
       camera.lookAt(0, 0.2, 0);
       renderer.render(scene, camera);
-      raf = window.requestAnimationFrame(render);
     }
-    render();
+    const stopAnimation = createVisibilityAwareAnimationLoop(host, render);
 
     return () => {
-      window.cancelAnimationFrame(raf);
+      stopAnimation();
       resizeObserver.disconnect();
       scene.traverse((child) => {
         if (child instanceof THREE.Mesh || child instanceof THREE.Line || child instanceof THREE.LineSegments) {
@@ -168,7 +167,7 @@ export function MemoryScene({ objects, edge }: MemorySceneProps) {
     <div className="memory-three-host" ref={hostRef}>
       <canvas ref={canvasRef} aria-label="Visualização tridimensional do frame de memória" />
       <div className="three-axis"><span>Y</span><i /><b>X</b></div>
-      <div className="three-mode">PERSPECTIVE · EDUCATIONAL MODEL</div>
+      <div className="three-mode">PERSPECTIVA · MODELO EDUCACIONAL</div>
     </div>
   );
 }

@@ -17,6 +17,7 @@
 @import "../styles/low-level-lab.css";
 @import "../styles/security-lab.css";
 @import "../styles/game-security-lab.css";
+@import "../styles/lab-system.css";
 
 * {
   box-sizing: border-box;
@@ -44,11 +45,16 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+small {
+  font-size: inherit;
+}
+
 button,
 input,
 textarea,
 select {
   font: inherit;
+  caret-color: var(--accent);
 }
 
 button,
@@ -92,7 +98,7 @@ a {
 }
 
 :focus-visible {
-  outline: 1px solid var(--accent);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 

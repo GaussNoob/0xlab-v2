@@ -11,10 +11,10 @@ import { Topbar } from "./topbar";
 
 export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
   const pathname = usePathname();
-  const focusWorkspace = pathname === "/labs/low-level"
-    || pathname.startsWith("/labs/security")
-    || pathname.startsWith("/labs/game-security");
+  const routeUsesCourseNavigation = pathname.startsWith("/learn");
+  const denseToolWorkspace = pathname.startsWith("/labs/") || pathname === "/playground";
   const [commandOpen, setCommandOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(!routeUsesCourseNavigation);
   const [textScale, setTextScale] = useState<"comfortable" | "large" | "extra-large">("comfortable");
   const closeCommand = useCallback(() => setCommandOpen(false), []);
 
@@ -32,6 +32,10 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
   }, []);
 
   useEffect(() => {
+    setSidebarCollapsed(!routeUsesCourseNavigation);
+  }, [routeUsesCourseNavigation]);
+
+  useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
@@ -43,10 +47,10 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
   }, []);
 
   return (
-    <div className="app-shell" data-focus-workspace={focusWorkspace} data-text-scale={textScale}>
+    <div className="app-shell" data-sidebar-collapsed={sidebarCollapsed} data-tool-workspace={denseToolWorkspace} data-text-scale={textScale}>
       <Topbar onOpenCommand={() => setCommandOpen(true)} onCycleTextScale={cycleTextScale} textScale={textScale} />
-      <ActivityRail />
-      <CourseSidebar />
+      <ActivityRail sidebarCollapsed={sidebarCollapsed} onToggleSidebar={() => setSidebarCollapsed((value) => !value)} />
+      <CourseSidebar onCollapse={() => setSidebarCollapsed(true)} />
       <main className="workspace-main">{children}</main>
       <Statusbar />
       <CommandPalette open={commandOpen} onClose={closeCommand} />

@@ -14,14 +14,14 @@ export const MAX_STEP_PER_SECOND = 12;
 export type GameSecurityView = "arena" | "chains" | "world" | "input" | "hook" | "anticheat" | "network" | "challenges";
 
 export const gameSecurityViews: readonly { id: GameSecurityView; label: string }[] = [
-  { id: "arena", label: "Arena / Memory" },
-  { id: "chains", label: "Pointer Chain" },
-  { id: "world", label: "World / Aim" },
-  { id: "input", label: "Input System" },
+  { id: "arena", label: "Arena / Memória" },
+  { id: "chains", label: "Cadeia de ponteiros" },
+  { id: "world", label: "Mundo / Mira" },
+  { id: "input", label: "Sistema de entrada" },
   { id: "hook", label: "Hook Lab" },
-  { id: "anticheat", label: "Mini Anti-Cheat" },
-  { id: "network", label: "Packets / Replay" },
-  { id: "challenges", label: "Challenges" }
+  { id: "anticheat", label: "Mini anti-cheat" },
+  { id: "network", label: "Pacotes / Replay" },
+  { id: "challenges", label: "Desafios" }
 ];
 
 export interface Vec3 {
@@ -93,10 +93,22 @@ export interface ReplayEvent {
 
 export interface Challenge {
   readonly id: string;
-  readonly level: string;
+  readonly sequence: string;
+  readonly category: string;
   readonly title: string;
-  readonly prompt: string;
-  readonly reveal: string;
+  readonly objective: string;
+  readonly context: string;
+  readonly concept: string;
+  readonly toolId: Exclude<GameSecurityView, "challenges">;
+  readonly toolLabel: string;
+  readonly evidence: readonly string[];
+  readonly path: readonly { label: string; value: string }[];
+  readonly method: readonly string[];
+  readonly solution: {
+    readonly finding: string;
+    readonly explanation: string;
+    readonly hardening: string;
+  };
 }
 
 export function encodePlayer(player: Pick<LabPlayer, "position" | "health" | "armor">): Uint8Array {
@@ -266,51 +278,226 @@ export const hookSteps = ["Original ApplyDamage", "Hook trampoline", "Lab logger
 export const challenges: readonly Challenge[] = [
   {
     id: "pos",
-    level: "01",
+    sequence: "01",
+    category: "MEMÓRIA / FLOATS",
     title: "Encontre a posição do player",
-    prompt: "No Arena Lab, identifique os offsets de X/Y/Z e prove com um movimento que só esses floats mudam.",
-    reveal: "Player.x +0x00, y +0x04, z +0x08 no bloco 0x140001800. WASD altera X/Z; Y permanece 1.20 neste lab 2.5D."
+    objective: "Identifique os offsets de X/Y/Z e prove, por diferença de estado, quais campos um movimento legal altera.",
+    context: "O LAB_PLAYER pertence exclusivamente à engine fictícia do 0xLAB. O dump é determinístico e não representa memória de um jogo externo.",
+    concept: "layout de struct · float IEEE-754 · little-endian",
+    toolId: "arena",
+    toolLabel: "Arena / Memória",
+    evidence: [
+      "Selecionar LAB_PLAYER e registrar o endereço base exibido.",
+      "Comparar os bytes de position.x e position.z antes/depois de um passo.",
+      "Confirmar que position.y e health permaneceram invariantes."
+    ],
+    path: [
+      { label: "Objeto", value: "LAB_PLAYER" },
+      { label: "Struct", value: "Position { x, y, z }" },
+      { label: "Offsets", value: "+00 · +04 · +08" },
+      { label: "Evidência", value: "diff de 4 bytes" }
+    ],
+    method: [
+      "Capture o estado inicial do inspector sem alterar nenhum campo.",
+      "Mova apenas em um eixo e localize o único float que mudou.",
+      "Repita no outro eixo e descreva por que Y permanece estável."
+    ],
+    solution: {
+      finding: "x, y e z ocupam +0x00, +0x04 e +0x08 no bloco controlado do player.",
+      explanation: "Cada campo é um float de 32 bits; o tick 2.5D escreve apenas X/Z durante WASD, enquanto Y permanece 1,20.",
+      hardening: "Ferramentas defensivas devem correlacionar writes com o tick/input esperado, sem tratar uma mudança isolada como verdict."
+    }
   },
   {
     id: "struct",
-    level: "02",
+    sequence: "02",
+    category: "POINTER CHAIN",
     title: "Descubra a estrutura da entity",
-    prompt: "Recupere sizeof e os campos de uma entity da lista usando a pointer chain.",
-    reveal: "20 bytes: 3×float + health + armor. list[i] = PlayerManager+0x08 + i*8, depois Player+0x0C = health."
+    objective: "Reconstrua o tamanho e os campos da entity seguindo cada load da cadeia de ponteiros do sandbox.",
+    context: "A lista contém apenas as três entidades geradas pela engine do lab. Cada seta é um load observável, não uma leitura de PID arbitrário.",
+    concept: "indireção · stride · layout contíguo",
+    toolId: "chains",
+    toolLabel: "Cadeia de ponteiros",
+    evidence: [
+      "Percorrer GameState → PlayerManager → list[i] sem pular um load.",
+      "Registrar o stride de list[i] e o endereço final da entity.",
+      "Relacionar +0x0C e +0x10 aos campos health e armor."
+    ],
+    path: [
+      { label: "Raiz", value: "GameState +0x20" },
+      { label: "Manager", value: "PlayerManager +0x08" },
+      { label: "Lista", value: "base + i × 8" },
+      { label: "Entity", value: "sizeof = 20 B" }
+    ],
+    method: [
+      "Selecione uma entity e anote o valor produzido por cada dereference.",
+      "Troque o índice e verifique que apenas o slot da lista muda em passos de 8 bytes.",
+      "Compare o layout final com o hex viewer e derive sizeof sem adivinhar."
+    ],
+    solution: {
+      finding: "A entity possui 20 bytes: três floats, health e armor; a lista usa ponteiros de 8 bytes.",
+      explanation: "list[i] avança i × 8; o ponteiro resultante referencia a struct cujo health está em +0x0C.",
+      hardening: "Validar índice, lifetime e ownership da lista evita dereference fora do conjunto controlado."
+    }
   },
   {
     id: "distance",
-    level: "03",
+    sequence: "03",
+    category: "MATH / LOWERING",
     title: "Identifique o cálculo de distância",
-    prompt: "No World Lab, confira distance() entre LAB_PLAYER e DRONE_A e descreva o lowering para mul/add.",
-    reveal: "distance = sqrt(dx²+dy²+dz²). O listing educacional usa mulsd/addsd; o overlay mostra o mesmo número."
+    objective: "Conecte a distância exibida no mundo à expressão vetorial e às operações representativas de assembly.",
+    context: "A cena usa coordenadas da simulação controlada; o listing é um modelo educacional de lowering, não um trace real de CPU.",
+    concept: "vetores · produto escalar · sqrt",
+    toolId: "world",
+    toolLabel: "Mundo / Mira",
+    evidence: [
+      "Registrar dx, dy e dz entre LAB_PLAYER e DRONE_A.",
+      "Recalcular dx² + dy² + dz² e comparar com o overlay.",
+      "Associar multiplicações/somas do modelo ao cálculo vetorial."
+    ],
+    path: [
+      { label: "Estado", value: "duas posições" },
+      { label: "Delta", value: "target - origin" },
+      { label: "Norma²", value: "dx² + dy² + dz²" },
+      { label: "Saída", value: "sqrt → metros" }
+    ],
+    method: [
+      "Selecione DRONE_A e copie o delta mostrado pelo inspector.",
+      "Faça a conta escalar e confirme a mesma ordem de grandeza.",
+      "Explique por que mul/add aparecem antes de sqrt no lowering."
+    ],
+    solution: {
+      finding: "A distância é sqrt(dx² + dy² + dz²).",
+      explanation: "O modelo usa multiplicações por componente, somas acumuladas e raiz; o overlay consome o mesmo estado da cena.",
+      hardening: "Testes devem comparar a implementação com casos conhecidos e tolerância de ponto flutuante."
+    }
   },
   {
     id: "camera",
-    level: "04",
+    sequence: "04",
+    category: "PIPELINE 3D",
     title: "Como a câmera transforma coordenadas",
-    prompt: "Projete DRONE_A e anote world → view → NDC → pixels. Gire até clip.w ≤ 0.",
-    reveal: "View rotaciona pelo yaw da câmera; perspectiva divide por z de view. w≤0 rejeita pontos atrás da câmera."
+    objective: "Siga uma entity de world space até pixels e identifique a condição que a remove do frustum.",
+    context: "O World Lab mostra a matriz/câmera fictícia da cena Three.js e valores derivados do mesmo frame controlado.",
+    concept: "world → view → clip → NDC → viewport",
+    toolId: "world",
+    toolLabel: "Mundo / Mira",
+    evidence: [
+      "Registrar a posição world de DRONE_A e o yaw atual da câmera.",
+      "Observar a coordenada projetada em NDC e depois em pixels.",
+      "Girar a câmera até o inspector indicar clip.w ≤ 0."
+    ],
+    path: [
+      { label: "World", value: "entity.position" },
+      { label: "View", value: "camera inverse" },
+      { label: "Clip / NDC", value: "P · V · p" },
+      { label: "Viewport", value: "pixels ou rejeição" }
+    ],
+    method: [
+      "Fixe o alvo e altere apenas o yaw da câmera.",
+      "Compare NDC com a posição do marcador no viewport.",
+      "Documente o ponto em que o alvo passa para trás da câmera."
+    ],
+    solution: {
+      finding: "A view aplica o inverso da câmera e a projeção divide por w para produzir NDC.",
+      explanation: "Quando clip.w ≤ 0, a entity está atrás do plano observável e não deve produzir coordenada de tela válida.",
+      hardening: "Ferramentas de visualização precisam tratar w, clipping e limites do viewport antes de desenhar overlays."
+    }
   },
   {
     id: "update",
-    level: "05",
+    sequence: "05",
+    category: "INPUT / TICK",
     title: "Função de update do player",
-    prompt: "Correlacione um evento de input com a escrita de posição no mesmo tick.",
-    reveal: "tick: Input → velocity → position. Sem evento de input, Mini AC marca SuspiciousInput se a posição pular."
+    objective: "Correlacione evento, vetor de intenção, velocity e write de posição dentro do mesmo tick.",
+    context: "O input observer escuta somente o canvas do lab e registra eventos sintetizados pela própria página.",
+    concept: "event sampling · estado por frame · causalidade",
+    toolId: "input",
+    toolLabel: "Sistema de entrada",
+    evidence: [
+      "Produzir um único evento W/A/S/D no canvas focado.",
+      "Relacionar o vetor de input ao velocity calculado.",
+      "Confirmar o write de posição com o mesmo identificador de tick."
+    ],
+    path: [
+      { label: "Evento", value: "keydown / polling" },
+      { label: "Intenção", value: "input vector" },
+      { label: "Update", value: "velocity × dt" },
+      { label: "Write", value: "position no tick" }
+    ],
+    method: [
+      "Foque o canvas e gere um evento isolado, sem manter a tecla pressionada.",
+      "Compare event frame, simulation tick e vetor normalizado.",
+      "Explique por que uma mudança sem evento associado é evidência, não prova isolada."
+    ],
+    solution: {
+      finding: "O fluxo observado é input → velocity → position dentro do mesmo tick.",
+      explanation: "Uma mudança de posição sem evento correlacionado produz SuspiciousInput no modelo forte.",
+      hardening: "Detecção robusta combina janela temporal, servidor autoritativo e tolerância de latência."
+    }
   },
   {
     id: "ac",
-    level: "06",
+    sequence: "06",
+    category: "DETECÇÃO",
     title: "Por que o anti-cheat detectou",
-    prompt: "Mutar health e um teleport no modo naive vs strong. Explique hit, miss e o patch.",
-    reveal: "Naive só valida health. Teleport passa. Strong adiciona vmax·dt. O exercício é endurecer o AC fictício, não evadir produtos reais."
+    objective: "Compare os modelos naive e strong e explique o verdict usando somente a telemetria da engine fictícia.",
+    context: "O exercício serve para projetar detecção no processo controlado do 0xLAB; não ensina evasão de produtos reais.",
+    concept: "integridade · limite cinemático · explicabilidade",
+    toolId: "anticheat",
+    toolLabel: "Mini anti-cheat",
+    evidence: [
+      "Executar a alteração de health nos modos naive e strong.",
+      "Executar o teleport controlado e comparar os verdicts.",
+      "Relacionar vmax × dt à distância permitida no tick."
+    ],
+    path: [
+      { label: "Estado", value: "health + position" },
+      { label: "Telemetria", value: "input + dt" },
+      { label: "Regra", value: "integrity / vmax" },
+      { label: "Verdict", value: "explicação rastreável" }
+    ],
+    method: [
+      "Crie uma baseline antes de qualquer mutação controlada.",
+      "Repita a mesma ação em cada modo para isolar a regra diferente.",
+      "Descreva o hit e o miss sem extrapolar além da simulação."
+    ],
+    solution: {
+      finding: "O modo naive verifica apenas health; o strong também limita deslocamento por vmax × dt.",
+      explanation: "Por isso o teleport passa no primeiro modelo e produz um verdict explicável no segundo.",
+      hardening: "A correção é ampliar sinais e contexto no AC fictício, não criar técnicas de bypass."
+    }
   },
   {
     id: "fp",
-    level: "07",
+    sequence: "07",
+    category: "QUALIDADE DE SINAL",
     title: "Reduza falsos positivos",
-    prompt: "Mova com WASD no modo strong e ajuste a interpretação se um alerta ilegítimo aparecer.",
-    reveal: "dt pequeno demais ou vmax baixo acusam movimento legal. O patch correto usa dt do frame e o mesmo step do sim."
+    objective: "Investigue um alerta ilegítimo e ajuste a interpretação temporal sem enfraquecer a regra defensiva.",
+    context: "Falsos positivos são simulados variando dt e o step permitido no mesmo modelo determinístico.",
+    concept: "calibração · tolerância · contexto temporal",
+    toolId: "anticheat",
+    toolLabel: "Mini anti-cheat",
+    evidence: [
+      "Gerar movimento WASD legal no modo strong.",
+      "Comparar dt observado com o usado pela regra de velocidade.",
+      "Identificar se vmax ou a janela temporal está desalinhada ao simulador."
+    ],
+    path: [
+      { label: "Input legal", value: "WASD no canvas" },
+      { label: "Timing", value: "frame dt" },
+      { label: "Threshold", value: "vmax × dt" },
+      { label: "Decisão", value: "alerta calibrado" }
+    ],
+    method: [
+      "Colete mais de um tick antes de classificar o alerta.",
+      "Compare o step da engine e a janela usada pelo detector.",
+      "Ajuste a interpretação e confirme que a mutação ilegal ainda é detectada."
+    ],
+    solution: {
+      finding: "dt subestimado ou vmax incompatível faz movimento legal exceder o threshold.",
+      explanation: "A regra precisa usar o mesmo relógio/step da simulação e uma margem documentada.",
+      hardening: "Calibre com traces controlados positivos e negativos e preserve testes contra regressão."
+    }
   }
 ];

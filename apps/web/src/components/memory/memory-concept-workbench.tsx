@@ -1,9 +1,15 @@
 "use client";
 
 import { AlertTriangle, ChevronLeft, ChevronRight, Pause, Play, RotateCcw } from "lucide-react";
+import dynamic from "next/dynamic";
 import { Fragment, useEffect, useState } from "react";
-import { MemoryArchitectureScene } from "./memory-architecture-scene";
+import { VisualizationBoot } from "@/components/ui/lab-system";
 import type { BlockState, MemoryBlock, MemoryLink, MemoryRegion } from "./memory-concept-types";
+
+const MemoryArchitectureScene = dynamic(() => import("./memory-architecture-scene").then((module) => module.MemoryArchitectureScene), {
+  ssr: false,
+  loading: () => <VisualizationBoot label="Montando arquitetura de memória" />
+});
 
 export type MemoryConceptToolId = "stack-heap" | "allocator" | "bugs";
 
@@ -261,7 +267,7 @@ const bugScenarios: readonly ConceptScenario[] = [
 const tools: Readonly<Record<MemoryConceptToolId, ConceptTool>> = {
   "stack-heap": { label: "Stack / Heap", scenarios: stackHeapScenarios },
   allocator: { label: "Allocator", scenarios: allocatorScenarios },
-  bugs: { label: "Memory bugs", scenarios: bugScenarios }
+  bugs: { label: "Bugs de memória", scenarios: bugScenarios }
 };
 
 export function MemoryConceptWorkbench({ toolId }: { readonly toolId: MemoryConceptToolId }) {
@@ -271,12 +277,17 @@ export function MemoryConceptWorkbench({ toolId }: { readonly toolId: MemoryConc
   const [playing, setPlaying] = useState(false);
   const scenario = tool.scenarios.find((item) => item.id === scenarioId) ?? tool.scenarios[0]!;
   const step = scenario.steps[stepIndex] ?? scenario.steps[0]!;
+  const [selectedBlockId, setSelectedBlockId] = useState<string | null>(step.blocks[0]?.id ?? null);
 
   useEffect(() => {
     setScenarioId(tool.scenarios[0]!.id);
     setStepIndex(0);
     setPlaying(false);
   }, [tool]);
+
+  useEffect(() => {
+    setSelectedBlockId(step.blocks[0]?.id ?? null);
+  }, [scenario.id, stepIndex, step.blocks]);
 
   useEffect(() => {
     if (!playing) return;
@@ -297,41 +308,41 @@ export function MemoryConceptWorkbench({ toolId }: { readonly toolId: MemoryConc
     <Fragment>
       <section className="memory-workbench memory-concept-workbench">
         <aside className="scenario-panel">
-          <div className="scenario-heading"><span>Scenarios</span><small>{String(tool.scenarios.length).padStart(2, "0")} loaded</small></div>
+          <div className="scenario-heading"><span>Cenários</span><small>{String(tool.scenarios.length).padStart(2, "0")} carregados</small></div>
           {tool.scenarios.map((item, index) => (
             <button className="scenario-button" type="button" data-active={scenario.id === item.id} onClick={() => selectScenario(item.id)} key={item.id}>
               <span>{String(index + 1).padStart(2, "0")}</span><div><strong>{item.label}</strong><small>{item.description}</small></div>
             </button>
           ))}
           <div className="scenario-source">
-            <header><span>{scenario.filename}</span><small>executable model</small></header>
+            <header><span>{scenario.filename}</span><small>modelo determinístico</small></header>
             {scenario.lines.map((line, index) => <div data-active={step.line === index + 1} key={`${index}-${line}`}><span>{index + 1}</span><code>{line}</code></div>)}
           </div>
         </aside>
 
         <div className="memory-concept-viewport memory-concept-viewport-3d">
           <header className="memory-map-header"><span>{scenario.regionLabel}</span><small>{step.label}</small></header>
-          <MemoryArchitectureScene blocks={step.blocks} links={step.links ?? []} toolId={toolId} stepKey={`${scenario.id}:${stepIndex}`} />
+          <MemoryArchitectureScene blocks={step.blocks} links={step.links ?? []} toolId={toolId} stepKey={`${scenario.id}:${stepIndex}`} selectedId={selectedBlockId} onSelect={setSelectedBlockId} />
           <div className="step-callout concept-step-callout"><span>{String(stepIndex + 1).padStart(2, "0")}</span><div><strong>{step.label}</strong><p>{step.note}</p></div></div>
         </div>
 
         <aside className="inspector-panel concept-inspector">
-          <header><span>{tool.label}</span><small>live model</small></header>
+          <header><span>{tool.label}</span><small>modelo ativo</small></header>
           <section className="inspector-section concept-object-list">
-            <h3>3D objects</h3>
-            {step.blocks.map((item) => <div data-state={item.state} key={item.id}><i /><span><strong>{item.label}</strong><small>{item.address} · {item.size}</small></span><code>{item.value}</code></div>)}
+            <h3>Objetos 3D · selecione para localizar</h3>
+            {step.blocks.map((item) => <button type="button" data-state={item.state} data-selected={selectedBlockId === item.id} onPointerEnter={() => setSelectedBlockId(item.id)} onFocus={() => setSelectedBlockId(item.id)} onClick={() => setSelectedBlockId(item.id)} key={item.id}><i /><span><strong>{item.label}</strong><small>{item.address} · {item.size}</small></span><code>{item.value}</code></button>)}
           </section>
           <section className="inspector-section registers-list">
             <h3>{scenario.stateLabel}</h3>
             {Object.entries(step.state).map(([name, value]) => <div key={name}><span>{name}</span><code>{value}</code></div>)}
           </section>
           <section className="inspector-section concept-metrics">
-            <h3>Metrics</h3>
+            <h3>Métricas</h3>
             {Object.entries(step.metrics).map(([name, value]) => <div key={name}><span>{name}</span><strong>{value}</strong></div>)}
           </section>
           {step.diagnostic ? <section className="memory-diagnostic" data-tone={step.diagnostic.tone}><AlertTriangle size={13} /><div><strong>{step.diagnostic.title}</strong><p>{step.diagnostic.detail}</p></div></section> : null}
           <section className="inspector-section concept-invariants">
-            <h3>Invariants</h3>
+            <h3>Invariantes</h3>
             {scenario.invariants.map((invariant, index) => <p key={invariant}><span>0{index + 1}</span>{invariant}</p>)}
           </section>
         </aside>
@@ -341,13 +352,13 @@ export function MemoryConceptWorkbench({ toolId }: { readonly toolId: MemoryConc
         <div className="memory-transport">
           <button type="button" aria-label="Reiniciar cenário" onClick={() => { setStepIndex(0); setPlaying(false); }} title="Reiniciar"><RotateCcw size={13} /></button>
           <button type="button" aria-label="Etapa anterior" onClick={() => setStepIndex((value) => Math.max(0, value - 1))} disabled={stepIndex === 0}><ChevronLeft size={14} /></button>
-          <button className="memory-play" type="button" onClick={() => setPlaying((value) => !value)}>{playing ? <Pause size={12} fill="currentColor" /> : <Play size={12} fill="currentColor" />}{playing ? "Pause" : "Run trace"}</button>
+          <button className="memory-play" type="button" onClick={() => setPlaying((value) => !value)}>{playing ? <Pause size={12} fill="currentColor" /> : <Play size={12} fill="currentColor" />}{playing ? "Pausar" : "Executar trace"}</button>
           <button type="button" aria-label="Próxima etapa" onClick={() => setStepIndex((value) => Math.min(scenario.steps.length - 1, value + 1))} disabled={stepIndex === scenario.steps.length - 1}><ChevronRight size={14} /></button>
         </div>
         <div className="memory-scrubber">
           {scenario.steps.map((item, index) => <button type="button" aria-label={`Ir para etapa ${index + 1}: ${item.label}`} data-active={index <= stepIndex} onClick={() => { setStepIndex(index); setPlaying(false); }} key={item.label}><i /><span>{item.label}</span></button>)}
         </div>
-        <span className="memory-step-count">STEP {stepIndex + 1} / {scenario.steps.length}</span>
+        <span className="memory-step-count">ETAPA {stepIndex + 1} / {scenario.steps.length}</span>
       </footer>
     </Fragment>
   );

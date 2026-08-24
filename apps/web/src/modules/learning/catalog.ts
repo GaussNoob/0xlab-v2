@@ -5,19 +5,19 @@ export const tracks: readonly Track[] = [
     id: "c-core",
     title: "C — da linguagem à máquina",
     shortTitle: "C Core",
-    description: "Tipos, compilação, ponteiros, layout de dados e memória sem abstrações mágicas.",
+    description: "Trilha progressiva: sintaxe e lógica, depois ponteiros e memória, depois a máquina.",
     tone: "cyan",
     progress: 42,
-    moduleCount: 8
+    moduleCount: 12
   },
   {
     id: "cpp-modern",
     title: "C++ moderno e engenharia",
     shortTitle: "Modern C++",
-    description: "RAII, ownership, templates, STL, concorrência e leitura de código legado.",
+    description: "C++ moderno: classes, RAII, STL, templates, move, concorrência — não apenas C com classes.",
     tone: "violet",
     progress: 12,
-    moduleCount: 9
+    moduleCount: 7
   },
   {
     id: "systems",
@@ -41,89 +41,162 @@ export const tracks: readonly Track[] = [
 
 export const cModules: readonly LearningModule[] = [
   {
-    id: "c-foundations",
+    id: "c-syntax",
     index: "01",
-    title: "Fundamentos e toolchain",
-    description: "Do pré-processador ao linker, com tipos, controle de fluxo e organização real de projetos.",
+    title: "Primeiro programa e estrutura",
+    description: "Sintaxe, main, headers e o caminho do texto ao executável.",
     progress: 100,
     lessons: [
-      { id: "c-types", slug: "types", title: "Tipos, bytes e representação", durationMinutes: 28, status: "completed" },
-      { id: "c-control", slug: "control-flow", title: "Controle de fluxo", durationMinutes: 24, status: "completed" },
-      { id: "c-functions", slug: "functions", title: "Funções e unidades de tradução", durationMinutes: 34, status: "completed" },
-      { id: "c-linking", slug: "linking", title: "Pré-processamento, compilação e linking", durationMinutes: 42, status: "completed" }
+      { id: "c-structure", slug: "estrutura-do-programa", title: "Estrutura do programa", durationMinutes: 24, status: "completed", href: "/learn/c/c-syntax/estrutura-do-programa" },
+      { id: "c-main", slug: "main", title: "main", durationMinutes: 20, status: "completed", href: "/learn/c/c-syntax/main" },
+      { id: "c-headers", slug: "headers", title: "Headers", durationMinutes: 22, status: "completed", href: "/learn/c/c-syntax/headers" },
+      { id: "c-preproc", slug: "pre-processador", title: "Pré-processador", durationMinutes: 26, status: "completed", href: "/learn/c/c-syntax/pre-processador" }
     ]
   },
   {
-    id: "c-data",
+    id: "c-values",
     index: "02",
-    title: "Dados compostos",
-    description: "Arrays, strings, structs, enums, unions, typedef e o layout produzido pelo compilador.",
+    title: "Variáveis, tipos, operadores e I/O",
+    description: "Nomes, storage, operadores e a primeira conversa com o terminal.",
+    progress: 100,
+    lessons: [
+      { id: "c-vars", slug: "variaveis-e-constantes", title: "Variáveis e constantes", durationMinutes: 28, status: "completed", href: "/learn/c/c-values/variaveis-e-constantes" },
+      { id: "c-prim", slug: "tipos-primitivos", title: "Tipos primitivos", durationMinutes: 30, status: "completed", href: "/learn/c/c-values/tipos-primitivos" },
+      { id: "c-ops", slug: "operadores", title: "Operadores", durationMinutes: 26, status: "completed", href: "/learn/c/c-values/operadores" },
+      { id: "c-io", slug: "printf-e-scanf", title: "printf e scanf", durationMinutes: 32, status: "completed", href: "/learn/c/c-values/printf-e-scanf" }
+    ]
+  },
+  {
+    id: "c-control",
+    index: "03",
+    title: "Decisões e repetição",
+    description: "Condicionais, switch e loops com invariantes visíveis.",
+    progress: 100,
+    lessons: [
+      { id: "c-if", slug: "if-e-else", title: "if e else", durationMinutes: 22, status: "completed", href: "/learn/c/c-control/if-e-else" },
+      { id: "c-switch", slug: "switch", title: "switch", durationMinutes: 20, status: "completed", href: "/learn/c/c-control/switch" },
+      { id: "c-loops", slug: "loops", title: "Loops", durationMinutes: 28, status: "completed", href: "/learn/c/c-control/loops" },
+      { id: "c-break", slug: "break-e-continue", title: "break e continue", durationMinutes: 18, status: "completed", href: "/learn/c/c-control/break-e-continue" }
+    ]
+  },
+  {
+    id: "c-functions",
+    index: "04",
+    title: "Funções, escopo e tempo de vida",
+    description: "Contratos, frames de stack e storage class.",
     progress: 75,
     lessons: [
-      { id: "c-arrays", slug: "arrays", title: "Arrays e strings", durationMinutes: 38, status: "completed" },
-      { id: "c-structs", slug: "structs", title: "Structs, padding e alinhamento", durationMinutes: 46, status: "completed" },
-      { id: "c-unions", slug: "unions", title: "Enums, unions e representação", durationMinutes: 32, status: "completed" },
-      { id: "c-headers", slug: "headers", title: "Headers e APIs em C", durationMinutes: 30, status: "available" }
+      { id: "c-fn", slug: "funcoes", title: "Funções", durationMinutes: 30, status: "completed", href: "/learn/c/c-functions/funcoes" },
+      { id: "c-scope", slug: "escopo-e-lifetime", title: "Escopo e lifetime", durationMinutes: 28, status: "completed", href: "/learn/c/c-functions/escopo-e-lifetime" },
+      { id: "c-static", slug: "static-e-extern", title: "static e extern", durationMinutes: 26, status: "available", href: "/learn/c/c-functions/static-e-extern" },
+      { id: "c-rec", slug: "recursao", title: "Recursão", durationMinutes: 24, status: "available", href: "/learn/c/c-functions/recursao" }
+    ]
+  },
+  {
+    id: "c-arrays",
+    index: "05",
+    title: "Arrays e strings",
+    description: "Sequências contíguas, terminador NUL e argc/argv.",
+    progress: 50,
+    lessons: [
+      { id: "c-arr", slug: "arrays", title: "Arrays", durationMinutes: 30, status: "completed", href: "/learn/c/c-arrays/arrays" },
+      { id: "c-str", slug: "strings", title: "Strings", durationMinutes: 32, status: "available", href: "/learn/c/c-arrays/strings" },
+      { id: "c-stringh", slug: "string-h", title: "string.h", durationMinutes: 28, status: "available", href: "/learn/c/c-arrays/string-h" },
+      { id: "c-argv", slug: "argc-e-argv", title: "argc e argv", durationMinutes: 22, status: "available", href: "/learn/c/c-arrays/argc-e-argv" }
     ]
   },
   {
     id: "c-pointers",
-    index: "03",
-    title: "Ponteiros e indireção",
-    description: "Endereços, dereference, aritmética, aliasing e conexões reais entre objetos na memória.",
+    index: "06",
+    title: "Ponteiros, do zero à aritmética",
+    description: "Endereço, indireção, aritmética, ponteiro para ponteiro e passagem por ponteiro.",
     progress: 38,
     lessons: [
-      { id: "pointer-address", slug: "address-and-indirection", title: "Endereço e indireção", durationMinutes: 36, status: "current", href: "/learn/c/c-pointers/pointers" },
-      { id: "pointer-arrays", slug: "arrays", title: "Ponteiros e arrays", durationMinutes: 44, status: "available" },
-      { id: "pointer-depth", slug: "pointer-to-pointer", title: "Ponteiro para ponteiro", durationMinutes: 39, status: "available" },
-      { id: "pointer-functions", slug: "function-pointers", title: "Function pointers e callbacks", durationMinutes: 52, status: "locked" },
-      { id: "pointer-aliasing", slug: "aliasing", title: "Const, aliasing e alinhamento", durationMinutes: 48, status: "locked" }
+      { id: "pointer-address", slug: "pointers", title: "Endereço e indireção", durationMinutes: 36, status: "current", href: "/learn/c/c-pointers/pointers" },
+      { id: "pointer-arith", slug: "aritmetica-de-ponteiros", title: "Aritmética de ponteiros", durationMinutes: 40, status: "available", href: "/learn/c/c-pointers/aritmetica-de-ponteiros" },
+      { id: "pointer-depth", slug: "ponteiro-para-ponteiro", title: "Ponteiro para ponteiro", durationMinutes: 34, status: "available", href: "/learn/c/c-pointers/ponteiro-para-ponteiro" },
+      { id: "pointer-arrays", slug: "arrays-vs-ponteiros", title: "Arrays vs ponteiros", durationMinutes: 36, status: "available", href: "/learn/c/c-pointers/arrays-vs-ponteiros" },
+      { id: "pointer-pass", slug: "passagem-por-ponteiro", title: "Passagem por ponteiro", durationMinutes: 32, status: "available", href: "/learn/c/c-pointers/passagem-por-ponteiro" }
+    ]
+  },
+  {
+    id: "c-structs",
+    index: "07",
+    title: "Structs, unions, enums e typedef",
+    description: "Dados compostos, layout, padding e nomes de tipos.",
+    progress: 0,
+    lessons: [
+      { id: "c-struct", slug: "struct", title: "struct", durationMinutes: 36, status: "locked", href: "/learn/c/c-structs/struct" },
+      { id: "c-union", slug: "union", title: "union", durationMinutes: 28, status: "locked", href: "/learn/c/c-structs/union" },
+      { id: "c-enum", slug: "enum", title: "enum", durationMinutes: 22, status: "locked", href: "/learn/c/c-structs/enum" },
+      { id: "c-typedef", slug: "typedef", title: "typedef", durationMinutes: 20, status: "locked", href: "/learn/c/c-structs/typedef" }
     ]
   },
   {
     id: "c-memory",
-    index: "04",
-    title: "Memória dinâmica",
-    description: "Stack, heap, duração de armazenamento, allocators e classes de falhas de memória.",
+    index: "08",
+    title: "Stack, heap e alocação dinâmica",
+    description: "malloc, ownership manual e as classes clássicas de bug de memória.",
     progress: 0,
     lessons: [
-      { id: "memory-regions", slug: "regions", title: "Stack, heap e memória estática", durationMinutes: 45, status: "locked" },
-      { id: "memory-allocation", slug: "allocation", title: "malloc, calloc e realloc", durationMinutes: 58, status: "locked" },
-      { id: "memory-lifetime", slug: "lifetime", title: "Lifetime e ownership manual", durationMinutes: 54, status: "locked" },
-      { id: "memory-bugs", slug: "bugs", title: "Leaks, UAF e double free", durationMinutes: 62, status: "locked" }
+      { id: "memory-regions", slug: "stack-vs-heap", title: "Stack vs heap", durationMinutes: 40, status: "locked", href: "/learn/c/c-memory/stack-vs-heap" },
+      { id: "memory-allocation", slug: "malloc-calloc-realloc-free", title: "malloc, calloc, realloc, free", durationMinutes: 48, status: "locked", href: "/learn/c/c-memory/malloc-calloc-realloc-free" },
+      { id: "memory-lifetime", slug: "ownership-em-c", title: "Ownership em C", durationMinutes: 42, status: "locked", href: "/learn/c/c-memory/ownership-em-c" },
+      { id: "memory-bugs", slug: "erros-de-memoria", title: "Erros de memória", durationMinutes: 46, status: "locked", href: "/learn/c/c-memory/erros-de-memoria" }
     ]
   },
   {
-    id: "c-sqlite",
-    index: "05",
-    title: "SQLite em C",
-    description: "Prepared statements, transações, erros e um repositório CRUD completo.",
+    id: "c-files",
+    index: "09",
+    title: "Arquivos, bits e qualificadores",
+    description: "I/O em disco, bitwise e const/static/extern/volatile.",
     progress: 0,
-    lessons: []
+    lessons: [
+      { id: "c-text", slug: "arquivos-texto", title: "Arquivos texto", durationMinutes: 32, status: "locked", href: "/learn/c/c-files/arquivos-texto" },
+      { id: "c-bin", slug: "arquivos-binarios", title: "Arquivos binários", durationMinutes: 36, status: "locked", href: "/learn/c/c-files/arquivos-binarios" },
+      { id: "c-bit", slug: "bitwise", title: "Bitwise", durationMinutes: 28, status: "locked", href: "/learn/c/c-files/bitwise" },
+      { id: "c-qual", slug: "const-static-volatile", title: "const, static, volatile", durationMinutes: 30, status: "locked", href: "/learn/c/c-files/const-static-volatile" }
+    ]
   },
   {
-    id: "c-systems",
-    index: "06",
-    title: "POSIX e Win32",
-    description: "Processos, threads, arquivos, sinais, handles e comunicação entre processos.",
+    id: "c-toolchain",
+    index: "10",
+    title: "Compilação, linking e build",
+    description: "Representação, compiler, linker e Makefile/CMake.",
     progress: 0,
-    lessons: []
+    lessons: [
+      { id: "c-repr", slug: "representacao", title: "Representação", durationMinutes: 34, status: "locked", href: "/learn/c/c-toolchain/representacao" },
+      { id: "c-cc", slug: "compiler", title: "Compiler", durationMinutes: 32, status: "locked", href: "/learn/c/c-toolchain/compiler" },
+      { id: "c-ld", slug: "linker", title: "Linker", durationMinutes: 36, status: "locked", href: "/learn/c/c-toolchain/linker" },
+      { id: "c-make", slug: "makefile-e-cmake", title: "Makefile e CMake", durationMinutes: 40, status: "locked", href: "/learn/c/c-toolchain/makefile-e-cmake" }
+    ]
   },
   {
-    id: "c-networking",
-    index: "07",
-    title: "Sockets e protocolos",
-    description: "TCP, UDP e HTTP implementados a partir das primitivas do sistema operacional.",
+    id: "c-os",
+    index: "11",
+    title: "C na fronteira do sistema",
+    description: "POSIX, Win32, processos e sockets.",
     progress: 0,
-    lessons: []
+    lessons: [
+      { id: "c-posix", slug: "posix", title: "POSIX", durationMinutes: 40, status: "locked", href: "/learn/c/c-os/posix" },
+      { id: "c-win32", slug: "win32", title: "Win32", durationMinutes: 40, status: "locked", href: "/learn/c/c-os/win32" },
+      { id: "c-proc", slug: "processos-e-pipes", title: "Processos e pipes", durationMinutes: 44, status: "locked", href: "/learn/c/c-os/processos-e-pipes" },
+      { id: "c-sock", slug: "sockets", title: "Sockets", durationMinutes: 46, status: "locked", href: "/learn/c/c-os/sockets" }
+    ]
   },
   {
-    id: "c-security",
-    index: "08",
-    title: "Debugging e segurança",
-    description: "Sanitizers, undefined behavior, exploração controlada e mitigação moderna.",
+    id: "c-binary",
+    index: "12",
+    title: "Debugging, UB e o código gerado",
+    description: "Debugger, sanitizers, undefined behavior, ABI e assembly.",
     progress: 0,
-    lessons: []
+    lessons: [
+      { id: "c-dbg", slug: "debugging", title: "Debugging", durationMinutes: 40, status: "locked", href: "/learn/c/c-binary/debugging" },
+      { id: "c-ub", slug: "undefined-behavior", title: "Undefined behavior", durationMinutes: 42, status: "locked", href: "/learn/c/c-binary/undefined-behavior" },
+      { id: "c-asan", slug: "sanitizers", title: "Sanitizers", durationMinutes: 36, status: "locked", href: "/learn/c/c-binary/sanitizers" },
+      { id: "c-asm", slug: "assembly", title: "Assembly", durationMinutes: 38, status: "locked", href: "/learn/c/c-binary/assembly" },
+      { id: "c-abi", slug: "abi", title: "ABI", durationMinutes: 40, status: "locked", href: "/learn/c/c-binary/abi" }
+    ]
   }
 ] as const;
 
@@ -135,6 +208,42 @@ export const projects: readonly ProjectDefinition[] = [
     description: "Evolua de quatro operações para tokens, precedência, parênteses, divisão por zero e mensagens de erro com posição.",
     skills: ["C17", "functions", "parsing"],
     estimatedHours: 5,
+    platform: "Cross-platform"
+  },
+  {
+    id: "c-unit-converter",
+    title: "Conversor de unidades",
+    level: "Fundamental",
+    description: "Leia valor e unidade, converta temperatura/comprimento com tabelas e recuse unidades desconhecidas sem overflow nas escalas.",
+    skills: ["C17", "scanf/fgets", "functions"],
+    estimatedHours: 3,
+    platform: "Cross-platform"
+  },
+  {
+    id: "c-guessing-game",
+    title: "Jogo de adivinhação no terminal",
+    level: "Fundamental",
+    description: "Número secreto, loop de tentativas, dicas maior/menor, limite de chances e replay sem vazar o estado da partida anterior.",
+    skills: ["loops", "I/O", "control flow"],
+    estimatedHours: 3,
+    platform: "Cross-platform"
+  },
+  {
+    id: "c-multi-file-lib",
+    title: "Biblioteca C em múltiplos arquivos",
+    level: "Fundamental",
+    description: "Separe header, implementação e app; publique uma API pequena com include guards, Makefile/CMake e testes contra o .a/.lib gerado.",
+    skills: ["headers", "linking", "Makefile"],
+    estimatedHours: 6,
+    platform: "Cross-platform"
+  },
+  {
+    id: "c-tiny-interpreter",
+    title: "Interpretador mínimo de expressões",
+    level: "Avançado",
+    description: "Tokenize, parse e avalie expressões + - * / com parênteses, stack de valores e mensagens de erro com posição — um capstone da trilha C.",
+    skills: ["C", "parsing", "stack", "pointers"],
+    estimatedHours: 16,
     platform: "Cross-platform"
   },
   {
@@ -297,6 +406,15 @@ export const projects: readonly ProjectDefinition[] = [
     description: "Envie metadata e chunks com hash, limite, ACK e retomada por offset; valide nome, tamanho e escrita temporária no receptor.",
     skills: ["protocols", "files", "integrity"],
     estimatedHours: 22,
+    platform: "Cross-platform"
+  },
+  {
+    id: "cpp-contact-book",
+    title: "Agenda OOP em C++",
+    level: "Fundamental",
+    description: "Modele Contact com encapsulamento, um repositório em vector e busca por nome; recuse estados inválidos no construtor e teste sem I/O real.",
+    skills: ["C++", "classes", "vector", "RAII"],
+    estimatedHours: 8,
     platform: "Cross-platform"
   },
   {
@@ -753,7 +871,7 @@ export const projects: readonly ProjectDefinition[] = [
 
 export const learningStats = {
   completedLessons: 11,
-  totalLessons: 403,
+  totalLessons: 716,
   completedExercises: 27,
   studyMinutes: 1_126,
   streakDays: 6,

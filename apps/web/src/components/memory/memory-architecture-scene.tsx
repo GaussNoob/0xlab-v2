@@ -2,6 +2,7 @@
 
 import * as THREE from "three";
 import { useEffect, useRef, useState } from "react";
+import { createVisibilityAwareAnimationLoop } from "@/lib/visibility-aware-raf";
 import type { BlockState, MemoryBlock, MemoryLink, MemoryRegion } from "./memory-concept-types";
 
 interface MemoryArchitectureSceneProps {
@@ -9,6 +10,8 @@ interface MemoryArchitectureSceneProps {
   readonly links: readonly MemoryLink[];
   readonly toolId: "stack-heap" | "allocator" | "bugs";
   readonly stepKey: string;
+  readonly selectedId?: string | null;
+  readonly onSelect?: (id: string) => void;
 }
 
 const regionColors: Readonly<Record<MemoryRegion, number>> = {
@@ -68,11 +71,13 @@ function deterministicUnit(index: number, salt: number): number {
   return value - Math.floor(value);
 }
 
-export function MemoryArchitectureScene({ blocks, links, toolId, stepKey }: MemoryArchitectureSceneProps) {
+export function MemoryArchitectureScene({ blocks, links, toolId, stepKey, selectedId, onSelect }: MemoryArchitectureSceneProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const hovered = blocks.find((block) => block.id === hoveredId);
+  const interactionRef = useRef({ selectedId, onSelect });
+  interactionRef.current = { selectedId, onSelect };
+  const inspected = blocks.find((block) => block.id === (hoveredId ?? selectedId));
 
   useEffect(() => {
     setHoveredId(null);
@@ -271,6 +276,7 @@ export function MemoryArchitectureScene({ blocks, links, toolId, stepKey }: Memo
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2(3, 3);
     let dragging = false;
+    let movedWhileDragging = false;
     let lastX = 0;
     let lastY = 0;
     let userYaw = 0;
@@ -298,6 +304,7 @@ export function MemoryArchitectureScene({ blocks, links, toolId, stepKey }: Memo
 
     function onPointerDown(event: PointerEvent) {
       dragging = true;
+      movedWhileDragging = false;
       lastX = event.clientX;
       lastY = event.clientY;
       canvas!.setPointerCapture(event.pointerId);
@@ -306,6 +313,7 @@ export function MemoryArchitectureScene({ blocks, links, toolId, stepKey }: Memo
 
     function onPointerMove(event: PointerEvent) {
       if (dragging) {
+        if (Math.abs(event.clientX - lastX) + Math.abs(event.clientY - lastY) > 3) movedWhileDragging = true;
         userYaw += (event.clientX - lastX) * .006;
         userPitch = THREE.MathUtils.clamp(userPitch + (event.clientY - lastY) * .0035, -.16, .22);
         lastX = event.clientX;
@@ -315,6 +323,7 @@ export function MemoryArchitectureScene({ blocks, links, toolId, stepKey }: Memo
     }
 
     function onPointerUp(event: PointerEvent) {
+      if (!movedWhileDragging && localHovered) interactionRef.current.onSelect?.(localHovered.userData.blockId as string);
       dragging = false;
       if (canvas!.hasPointerCapture(event.pointerId)) canvas!.releasePointerCapture(event.pointerId);
       canvas!.style.cursor = localHovered ? "pointer" : "grab";
@@ -355,8 +364,6 @@ export function MemoryArchitectureScene({ blocks, links, toolId, stepKey }: Memo
 
     const clock = new THREE.Clock();
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let raf = 0;
-
     function render() {
       const elapsed = clock.getElapsedTime();
       const targetYaw = userYaw + (reduceMotion ? 0 : pointerYaw + Math.sin(elapsed * .18) * .018);
@@ -372,10 +379,12 @@ export function MemoryArchitectureScene({ blocks, links, toolId, stepKey }: Memo
         item.group.position.y = item.baseY - (1 - eased) * .72;
         item.mesh.material.opacity = item.targetOpacity * eased;
         const hoveredNow = item.mesh.userData.hovered === true;
+        const selectedNow = interactionRef.current.selectedId === item.mesh.userData.blockId;
+        const inspectedNow = hoveredNow || selectedNow;
         const pulse = item.state === "danger" || item.state === "changed" ? .5 + Math.sin(elapsed * 3.4 + item.delay) * .25 : .12;
-        item.mesh.material.emissiveIntensity += ((hoveredNow ? .82 : item.mesh.userData.baseEmissive) - item.mesh.material.emissiveIntensity) * .14;
-        item.glow.material.opacity = progress * (hoveredNow ? .2 : pulse * .11);
-        const targetScale = hoveredNow ? 1.045 : 1;
+        item.mesh.material.emissiveIntensity += ((inspectedNow ? .82 : item.mesh.userData.baseEmissive) - item.mesh.material.emissiveIntensity) * .14;
+        item.glow.material.opacity = progress * (inspectedNow ? .2 : pulse * .11);
+        const targetScale = inspectedNow ? 1.045 : 1;
         item.group.scale.lerp(new THREE.Vector3(targetScale, targetScale, targetScale), .12);
       });
 
@@ -390,12 +399,11 @@ export function MemoryArchitectureScene({ blocks, links, toolId, stepKey }: Memo
       }
 
       renderer.render(scene, camera);
-      raf = window.requestAnimationFrame(render);
     }
-    render();
+    const stopAnimation = createVisibilityAwareAnimationLoop(host, render);
 
     return () => {
-      window.cancelAnimationFrame(raf);
+      stopAnimation();
       resizeObserver.disconnect();
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointermove", onPointerMove);
@@ -422,12 +430,12 @@ export function MemoryArchitectureScene({ blocks, links, toolId, stepKey }: Memo
   return (
     <div className="memory-architecture-host" ref={hostRef}>
       <canvas ref={canvasRef} aria-label="Visualização 3D interativa da arquitetura de memória" />
-      <div className="memory-3d-status"><i /><span>LIVE MEMORY MODEL</span><small>THREE.JS · GPU</small></div>
+      <div className="memory-3d-status"><i /><span>MODELO EDUCACIONAL</span><small>THREE.JS · GPU</small></div>
       <div className="memory-3d-legend">
         <span data-tone="stack">Stack</span><span data-tone="heap">Heap</span><span data-tone="metadata">Metadata</span><span data-tone="danger">Invalid</span>
       </div>
-      <div className="memory-3d-help">ARRASTE PARA ORBITAR · SCROLL PARA ZOOM · HOVER PARA INSPECIONAR</div>
-      {hovered ? <div className="memory-3d-tooltip" data-state={hovered.state}><span>{hovered.region.toUpperCase()}</span><strong>{hovered.label}</strong><code>{hovered.address} · {hovered.size}</code><p>{hovered.value}</p></div> : null}
+      <div className="memory-3d-help">ARRASTE PARA ORBITAR · SCROLL PARA ZOOM · CLIQUE PARA FIXAR</div>
+      {inspected ? <div className="memory-3d-tooltip" data-state={inspected.state}><span>{inspected.region.toUpperCase()}</span><strong>{inspected.label}</strong><code>{inspected.address} · {inspected.size}</code><p>{inspected.value}</p></div> : null}
     </div>
   );
 }

@@ -8,13 +8,13 @@ export type SecurityLabView =
   | "challenges";
 
 export const securityLabViews: readonly { id: SecurityLabView; label: string }[] = [
-  { id: "corruption", label: "Memory Corruption" },
-  { id: "compiler", label: "Compiler Mitigations" },
-  { id: "fuzzing", label: "Fuzzing" },
-  { id: "analysis", label: "Malware Analysis" },
-  { id: "malware", label: "Behavior Simulator" },
-  { id: "detection", label: "Mini EDR / YARA" },
-  { id: "challenges", label: "Lab Challenges" }
+  { id: "corruption", label: "Corrupção de memória" },
+  { id: "compiler", label: "Mitigações do compilador" },
+  { id: "fuzzing", label: "Fuzzing de parser" },
+  { id: "analysis", label: "Análise de binário" },
+  { id: "malware", label: "Comportamento em sandbox" },
+  { id: "detection", label: "Detecção / YARA" },
+  { id: "challenges", label: "Missões" }
 ];
 
 export const BUFFER_SIZE = 8;
@@ -105,7 +105,7 @@ export function parseLabFrame(bytes: Uint8Array, patched: boolean): { status: st
 
 export const syntheticPe = {
   name: "lab-sample.exe",
-  hash: "a3f1c0de000000000000lab0ffee0001",
+  hash: "a3f1c0de0000000000001ab0ffee0001a3f1c0de0000000000001ab0ffee0001",
   architecture: "x86-64",
   imageBase: "0x0000000140000000",
   entryPoint: "0x0000000140001000",
@@ -194,24 +194,131 @@ export const yaraRule = `rule LabSyntheticInfostealer {
 export const challenges = [
   {
     id: "debug-frame",
-    title: "The program crashes when receiving a packet larger than 64 bytes.",
-    kind: "Debugging",
-    prompt: "Encontre o bug no parser length-prefixed, reproduza o crash e aplique o patch.",
-    reveal: "declared era usado sem comparar com max_frame=64. A correção rejeita length > 64 antes de qualquer cópia. Não há payload de exploit — só o bound."
+    sequence: "01",
+    category: "DEBUGGING / PARSER",
+    title: "O parser falha acima de 64 bytes",
+    objective: "Encontre o bound ausente, reproduza o diagnóstico no corpus sintético e confirme a rejeição após o patch.",
+    context: "O frame length-prefixed existe apenas no harness do laboratório. A missão termina no primeiro acesso inválido e não constrói payload.",
+    concept: "length field · trust boundary · ASan",
+    toolId: "fuzzing" as const,
+    toolLabel: "Fuzzing de parser",
+    evidence: [
+      "Comparar declared do header com os bytes realmente disponíveis.",
+      "Reproduzir o status CRASH com mut-oversize ou min-crash.",
+      "Ativar max_frame=64 e confirmar que o mesmo caso retorna REJECT."
+    ],
+    path: [
+      { label: "Entrada", value: "u16be length + payload" },
+      { label: "Parser", value: "declared sem cap" },
+      { label: "Sinal", value: "ASan OOB read" },
+      { label: "Patch", value: "length ≤ 64" }
+    ],
+    method: [
+      "Execute primeiro o seed válido para estabelecer o caminho feliz.",
+      "Selecione o caso minimizado e localize a decisão que faltou antes da leitura.",
+      "Aplique o patch e use exatamente o mesmo corpus como teste de regressão."
+    ],
+    solution: {
+      finding: "declared era consumido sem comparação prévia com max_frame=64.",
+      explanation: "O caso 0x0041 declara 65 bytes e alcança o caminho fora do frame no parser vulnerável.",
+      hardening: "Rejeitar declared > 64 antes de qualquer cópia/leitura e manter o corpus como regressão."
+    }
   },
   {
     id: "re-success",
-    title: "Descubra qual entrada faz o programa retornar SUCCESS.",
-    kind: "Reverse engineering",
-    prompt: "No crackme da plataforma, localize a função de comparação, a constante e o branch.",
-    reveal: "lab_check compara com \"LAB-OK\". Gabarito intencional após a análise; inútil fora do laboratório."
+    sequence: "02",
+    category: "ANÁLISE DE BINÁRIO",
+    title: "Explique o branch de sucesso do binário sintético",
+    objective: "Relacione string, import e comparação para descrever por que o artefato controlado retorna SUCCESS.",
+    context: "lab-sample.exe é uma representação sintética com strings e imports intencionais. Nenhum binário de terceiros é analisado.",
+    concept: "strings · xrefs · compare/branch",
+    toolId: "analysis" as const,
+    toolLabel: "Análise de binário",
+    evidence: [
+      "Localizar a string LAB-OK no conjunto sintético de dados.",
+      "Descrever a referência da função lab_check à constante.",
+      "Relacionar resultado da comparação ao branch SUCCESS/FAIL."
+    ],
+    path: [
+      { label: "String", value: "LAB-OK" },
+      { label: "Xref", value: "lab_check" },
+      { label: "Comparação", value: "equal / not equal" },
+      { label: "Branch", value: "SUCCESS" }
+    ],
+    method: [
+      "Comece pelas strings porque são evidência, não verdict.",
+      "Siga a referência até a função de comparação do próprio artefato do lab.",
+      "Explique a condição do branch em vez de apenas copiar a constante."
+    ],
+    solution: {
+      finding: "lab_check compara a entrada com a constante intencional LAB-OK.",
+      explanation: "O resultado equal seleciona SUCCESS; qualquer diferença segue o caminho FAIL.",
+      hardening: "O exercício ensina fluxo de dados/controle; a constante é inútil fora deste artefato sintético."
+    }
   },
   {
     id: "patch-diff",
-    title: "Compare v1 vulnerável e v2 patched.",
-    kind: "Patch analysis",
-    prompt: "Identifique a linha que restaura o bound e o teste de regressão que v1 falha e v2 rejeita.",
-    reveal: "v2 introduz bounded_copy(dst, cap, src) e um teste com 32 A que não altera bytes além do objeto."
+    sequence: "03",
+    category: "PATCH ANALYSIS",
+    title: "Compare a cópia vulnerável com a limitada",
+    objective: "Localize a mudança mínima que restaura o invariante espacial e formule o teste de regressão correspondente.",
+    context: "A bancada mostra source e stack frame simplificados lado a lado para que a correção seja explicada em bytes.",
+    concept: "invariante espacial · diff · regressão",
+    toolId: "corruption" as const,
+    toolLabel: "Corrupção de memória",
+    evidence: [
+      "Executar 12 A na variante vulnerável e registrar o primeiro offset ilegal.",
+      "Alternar para a variante limitada sem mudar a entrada.",
+      "Confirmar que saved RBP e return address permanecem intactos."
+    ],
+    path: [
+      { label: "v1", value: "copied = input.size" },
+      { label: "Falha", value: "store em +0x08" },
+      { label: "v2", value: "min(n, cap-1)" },
+      { label: "Teste", value: "frame preservado" }
+    ],
+    method: [
+      "Mantenha a mesma entrada para isolar apenas a mudança de código.",
+      "Compare bytes, spill e diagnóstico nas duas variantes.",
+      "Escreva o teste em termos do invariante, não da implementação específica."
+    ],
+    solution: {
+      finding: "A variante limitada calcula min(input.size(), sizeof(buffer)-1) e reserva o NUL.",
+      explanation: "Com 12 A, a v1 cruza +0x08; a v2 copia no máximo sete bytes e preserva o restante do frame.",
+      hardening: "Teste entradas 0, 7, 8, 12 e 32 bytes e afirme ausência de writes além do objeto."
+    }
+  },
+  {
+    id: "detection-context",
+    sequence: "04",
+    category: "DETECÇÃO / CONTEXTO",
+    title: "Uma API isolada não é um verdict",
+    objective: "Construa uma conclusão defensiva combinando import, string e evento sem classificar uma API dual-use sozinha.",
+    context: "A amostra controlada usa VirtualAlloc e connect para comportamentos benignos do protocolo local do lab.",
+    concept: "telemetria contextual · falso positivo · explicabilidade",
+    toolId: "detection" as const,
+    toolLabel: "Detecção / YARA",
+    evidence: [
+      "Encontrar VirtualAlloc na import table e registrar seu uso no lab.",
+      "Confirmar que connect aponta somente para 127.0.0.1:17447.",
+      "Executar a regra YARA sintética e separar match de verdict."
+    ],
+    path: [
+      { label: "Import", value: "VirtualAlloc / connect" },
+      { label: "Contexto", value: "buffer + loopback" },
+      { label: "Regra", value: "MZ + strings fake" },
+      { label: "Conclusão", value: "match explicado" }
+    ],
+    method: [
+      "Liste primeiro as hipóteses legítimas para cada API dual-use.",
+      "Cruze a import com destino, path e evento da timeline controlada.",
+      "Explique por que a regra encontra a amostra sem provar malícia por si só."
+    ],
+    solution: {
+      finding: "O conjunto de sinais identifica a amostra sintética, mas nenhuma API isolada sustenta um verdict malicioso.",
+      explanation: "VirtualAlloc serve ao frame ECHO e connect permanece em loopback; a YARA combina MZ com strings FAKE intencionais.",
+      hardening: "Alertas devem preservar contexto, proveniência e justificativa para reduzir falsos positivos."
+    }
   }
 ] as const;
 

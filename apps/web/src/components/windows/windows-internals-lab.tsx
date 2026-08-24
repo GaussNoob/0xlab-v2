@@ -5,15 +5,11 @@ import {
   ArrowDown,
   ArrowRight,
   Binary,
-  Box,
   Cpu,
   File,
-  HardDrive,
-  Layers3,
   Lock,
   MemoryStick,
   MessageSquare,
-  Play,
   Plus,
   RotateCcw,
   Shield,
@@ -21,6 +17,8 @@ import {
   Workflow
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { ProvenanceBadge } from "@/components/ui/lab-system";
+import { ProcessExplorerWorkbench } from "./process-explorer-workbench";
 
 type ViewId = "memory" | "pe" | "messages" | "process";
 
@@ -39,15 +37,14 @@ const peNodes = [
   { id: "pe", offset: "0x00F8", size: "4 B", title: "PE Signature", signature: "PE\\0\\0", fields: ["0x00004550"], note: "Valida o início dos NT Headers." },
   { id: "coff", offset: "0x00FC", size: "20 B", title: "COFF Header", signature: "AMD64", fields: ["Machine = 0x8664", "NumberOfSections = 6", "Characteristics = executable"], note: "Descreve arquitetura, quantidade de sections e atributos do arquivo." },
   { id: "optional", offset: "0x0110", size: "240 B", title: "Optional Header", signature: "PE32+", fields: ["ImageBase = 0x140000000", "AddressOfEntryPoint = 0x1000", "SectionAlignment = 0x1000", "DataDirectory[16]"], note: "Apesar do nome, é essencial para executáveis carregáveis." },
-  { id: "sections", offset: "0x0200", size: "240 B", title: "Section Table", signature: "6 entries", fields: [".text  RVA 0x1000  RX", ".rdata RVA 0x3000 R", ".data  RVA 0x5000 RW", ".pdata · .rsrc · .reloc"], note: "Traduz o layout em disco para regiões mapeadas na imagem." }
-] as const;
-
-const apiFamilies = [
-  { title: "Process", apis: "CreateProcess · OpenProcess · GetProcessId · TerminateProcess", bridge: "EXE → loader → EPROCESS → virtual address space" },
-  { title: "Thread", apis: "CreateThread · ExitThread · WaitForSingleObject", bridge: "start routine → ETHREAD → scheduler → CPU" },
-  { title: "Sync", apis: "CreateMutex · CreateEvent · CreateSemaphore · CriticalSection", bridge: "shared state → waitable object / user lock → ordered access" },
-  { title: "Files", apis: "CreateFile · ReadFile · WriteFile · CloseHandle", bridge: "HANDLE → I/O manager → filesystem → storage driver" },
-  { title: "DLL", apis: "LoadLibrary · GetProcAddress · FreeLibrary", bridge: "DLL search → image mapping → imports/exports → function address" }
+  { id: "directories", offset: "0x0170", size: "128 B", title: "Data Directories", signature: "16 RVA/size", fields: ["IMPORT RVA 0x3100", "RESOURCE RVA 0x6000", "EXCEPTION RVA 0x5100", "BASERELOC RVA 0x7000"], note: "Cada directory aponta por RVA para uma estrutura específica; não é uma section por si só." },
+  { id: "sections", offset: "0x0200", size: "240 B", title: "Section Table", signature: "6 entries", fields: [".text  RVA 0x1000  RX", ".rdata RVA 0x3000 R", ".data  RVA 0x4000 RW", ".pdata · .rsrc · .reloc"], note: "Traduz o layout em disco para regiões mapeadas na imagem; nomes são convenção, Characteristics são autoridade." },
+  { id: "imports", offset: "0x0900", size: "80 B", title: "Import Directory", signature: "descriptors", fields: ["KERNEL32.dll", "GetCurrentProcessId", "CreateFileW", "OriginalFirstThunk / FirstThunk"], note: "Descriptors relacionam DLLs a name/ordinal thunks que o loader resolverá." },
+  { id: "exports", offset: "0x0980", size: "64 B", title: "Export Directory", signature: "EAT", fields: ["Name = 0xlab-demo.exe", "lab_version @ ordinal 1", "AddressOfFunctions / Names / Ordinals"], note: "Exports publicam RVAs por nome ou ordinal; forwarded exports apontam para outro módulo e símbolo." },
+  { id: "iat", offset: "0x0A00", size: "32 B", title: "Import Address Table", signature: "thunks", fields: ["slot[0] → KERNEL32!GetCurrentProcessId", "slot[1] → KERNEL32!CreateFileW", "8-byte entries in PE32+"], note: "O loader preenche slots IAT. O laboratório apenas visualiza ou redireciona slot do próprio binário controlado com restore." },
+  { id: "pdata", offset: "0x0B00", size: "36 B", title: ".pdata / Exception", signature: "RUNTIME_FUNCTION", fields: ["BeginAddress", "EndAddress", "UnwindInfoAddress"], note: "Em x64, runtime function entries sustentam unwind e exception handling; o layout depende da arquitetura." },
+  { id: "resources", offset: "0x1000", size: "512 B", title: "Resource Tree", signature: "type/name/lang", fields: ["RT_MANIFEST", "RT_VERSION", "training icon"], note: "Resources formam uma árvore e podem conter dados arbitrários; o explorer nunca os executa." },
+  { id: "relocations", offset: "0x1200", size: "48 B", title: "Base Relocations", signature: "blocks", fields: ["Page RVA 0x3000", "DIR64 entries", "ASLR delta applied at load"], note: "Relocation blocks ajustam referências quando a imagem não usa o preferred ImageBase." }
 ] as const;
 
 export function WindowsInternalsLab() {
@@ -87,13 +84,13 @@ export function WindowsInternalsLab() {
     <div className="windows-lab-shell">
       <header className="windows-lab-header">
         <div><span className="eyebrow">Windows API / Internals Lab</span><h1>Do HANDLE ao objeto do kernel.</h1></div>
-        <div className="win-lab-status"><span><Shield size={11} /> own-process model</span><span><Cpu size={11} /> Windows x64</span><span><Binary size={11} /> PE32+</span></div>
+        <div className="win-lab-status"><ProvenanceBadge kind="model" detail="Win32 · sem execução Windows real" /><span><Shield size={11} /> processo fictício próprio</span><span><Cpu size={11} /> Windows x64</span><span><Binary size={11} /> PE32+</span></div>
       </header>
       <nav className="windows-lab-tabs" aria-label="Ferramentas Windows">
-        <button type="button" data-active={view === "memory"} onClick={() => changeView("memory")}><MemoryStick size={13} />Virtual Memory</button>
-        <button type="button" data-active={view === "pe"} onClick={() => changeView("pe")}><Binary size={13} />PE Explorer</button>
-        <button type="button" data-active={view === "messages"} onClick={() => changeView("messages")}><AppWindow size={13} />Message Loop</button>
-        <button type="button" data-active={view === "process"} onClick={() => changeView("process")}><Workflow size={13} />Process / Thread</button>
+        <button type="button" data-active={view === "memory"} onClick={() => changeView("memory")}><MemoryStick size={13} />Memória virtual</button>
+        <button type="button" data-active={view === "pe"} onClick={() => changeView("pe")}><Binary size={13} />Explorador PE</button>
+        <button type="button" data-active={view === "messages"} onClick={() => changeView("messages")}><AppWindow size={13} />Message loop</button>
+        <button type="button" data-active={view === "process"} onClick={() => changeView("process")}><Workflow size={13} />Processo / thread</button>
       </nav>
 
       {view === "memory" ? <section className="virtual-memory-workbench">
@@ -108,9 +105,9 @@ export function WindowsInternalsLab() {
 
       {view === "pe" ? <section className="pe-workbench">
         <aside className="pe-file-map"><header><File size={12} /><span>0xlab-demo.exe</span><small>12.5 KiB</small></header><div>{peNodes.map((node) => <button type="button" data-active={node.id === selectedPe} onClick={() => setSelectedPe(node.id)} key={node.id}><code>{node.offset}</code><span><strong>{node.title}</strong><small>{node.size}</small></span></button>)}</div></aside>
-        <div className="pe-structure"><header><span>PORTABLE EXECUTABLE STRUCTURE</span><small>file layout → image layout</small></header><div className="pe-flow-line">{peNodes.map((node, index) => <span data-active={node.id === selectedPe} key={node.id}><button type="button" onClick={() => setSelectedPe(node.id)}><code>{node.signature}</code><b>{node.title}</b></button>{index < peNodes.length - 1 ? <ArrowDown size={12} /> : null}</span>)}</div></div>
-        <aside className="pe-inspector"><header><Binary size={12} /><span>HEADER INSPECTOR</span></header><div><span>{activePe.offset} · {activePe.size}</span><h2>{activePe.title}</h2><p>{activePe.note}</p>{activePe.fields.map((field) => <code key={field}>{field}</code>)}</div><section><span>ADDRESS TRANSLATION</span><p><code>VA = ImageBase + RVA</code></p><p><code>0x140001000 = 0x140000000 + 0x1000</code></p></section></aside>
-        <footer className="pe-sections"><span>SECTIONS</span>{[[".text", "RX", "code"], [".rdata", "R", "constants / imports"], [".data", "RW", "initialized data"], [".bss", "RW", "zero-initialized"], [".rsrc", "R", "resources"], [".reloc", "R", "base relocations"]].map(([name, mode, note]) => <p key={name}><code>{name}</code><b>{mode}</b><span>{note}</span></p>)}</footer>
+        <div className="pe-structure"><header><span>PORTABLE EXECUTABLE STRUCTURE</span><small>file layout → image layout</small></header><div className="pe-flow-line">{peNodes.map((node, index) => <span data-active={node.id === selectedPe} key={node.id}><button type="button" onClick={() => setSelectedPe(node.id)}><code>{node.signature}</code><b>{node.title}</b></button>{index < peNodes.length - 1 ? <ArrowDown size={12} /> : null}</span>)}</div><div className="pe-loader-sequence"><span>WINDOWS LOADER · conceptual</span>{["Create process", "map executable", "map dependencies", "resolve imports", "apply relocations", "TLS / runtime", "entry point"].map((step, index, all) => <b key={step}>{step}{index < all.length - 1 ? <ArrowRight size={10} /> : null}</b>)}</div></div>
+        <aside className="pe-inspector"><header><Binary size={12} /><span>STRUCTURE INSPECTOR</span></header><div><span>{activePe.offset} · {activePe.size}</span><h2>{activePe.title}</h2><p>{activePe.note}</p>{activePe.fields.map((field) => <code key={field}>{field}</code>)}</div><section><span>ADDRESS TRANSLATION</span><p><code>VA = loaded base + RVA</code></p><p><code>0x140001000 = 0x140000000 + 0x1000</code></p><small>File offset exige localizar a section que contém o RVA.</small></section></aside>
+        <footer className="pe-sections"><span>SECTIONS</span>{[[".text", "RX", "code"], [".rdata", "R", "constants / imports"], [".data", "RW", "initialized data"], [".pdata", "R", "unwind / exception"], [".rsrc", "R", "resources"], [".reloc", "R", "base relocations"]].map(([name, mode, note]) => <p key={name}><code>{name}</code><b>{mode}</b><span>{note}</span></p>)}</footer>
       </section> : null}
 
       {view === "messages" ? <section className="message-loop-workbench">
@@ -120,11 +117,7 @@ export function WindowsInternalsLab() {
         <footer className="message-projects"><strong>PROJECT SEQUENCE</strong>{["Simple window", "Button + input", "Menu", "Text editor", "Hex viewer", "Event monitor"].map((project, index) => <span key={project}><b>{index + 1}</b>{project}</span>)}</footer>
       </section> : null}
 
-      {view === "process" ? <section className="process-workbench">
-        <div className="process-model"><header><Workflow size={12} /><span>PROCESS MODEL · 0xlab-demo.exe</span></header><div className="process-node root"><Cpu size={15} /><strong>Process #4820</strong><span>virtual address space + handle table</span></div><div className="process-branches"><article><span>THREADS</span><div><b>TID 4824 · UI</b><small>running · CPU 2</small></div><div><b>TID 4831 · worker</b><small>waiting · event #A8</small></div></article><article><span>HANDLES</span><div><b>0x44 · File</b><small>log.bin</small></div><div><b>0xA8 · Event</b><small>manual reset</small></div></article><article><span>MODULES</span><div><b>0xlab-demo.exe</b><small>image base 0x140000000</small></div><div><b>kernel32.dll</b><small>mapped image</small></div></article></div></div>
-        <aside className="sync-model"><header><Lock size={12} /><span>SYNCHRONIZATION TRACE</span></header><div><span>Thread A</span><code>WaitForSingleObject(event)</code><i /><code>blocked</code><ArrowDown size={11} /><span>Thread B</span><code>SetEvent(event)</code><i className="active" /><code>scheduler wakes A</code></div><p><strong>Race condition</strong> duas threads acessam estado sem ordem definida.</p><p><strong>Deadlock</strong> dependência circular impede progresso.</p></aside>
-        <div className="win-api-cards">{apiFamilies.map((family) => <article key={family.title}><header><span>{family.title}</span><Play size={10} /></header><code>{family.apis}</code><p>{family.bridge}</p></article>)}</div>
-      </section> : null}
+      {view === "process" ? <ProcessExplorerWorkbench /> : null}
     </div>
   );
 }

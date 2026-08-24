@@ -27,9 +27,9 @@ test("opens the real execution playground", async ({ page }) => {
 test("opens the integrated Low-Level Lab and keeps simulation provenance explicit", async ({ page }) => {
   await page.goto("/labs/low-level");
   await expect(page.getByText("LOW-LEVEL LAB", { exact: true })).toBeVisible();
-  await expect(page.getByText("EDUCATIONAL SIMULATION", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("Code Editor", { exact: true })).toBeVisible();
-  await expect(page.getByText("Assembly / Machine Code", { exact: true })).toBeVisible();
+  await expect(page.getByText("SIMULAÇÃO EDUCACIONAL", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Editor de código", { exact: true })).toBeVisible();
+  await expect(page.getByText("Assembly / código de máquina", { exact: true })).toBeVisible();
   await expect(page.locator(".ll-editor-host .monaco-editor")).toBeVisible();
   await expect(page.getByLabel("Visualização 3D interativa: pointers")).toBeVisible();
   const scaleProbe = page.locator(".ll-experiment-name strong");
@@ -37,10 +37,31 @@ test("opens the integrated Low-Level Lab and keeps simulation provenance explici
   await page.getByRole("button", { name: /Escala de texto:/ }).click();
   await expect.poll(() => scaleProbe.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize))).toBeGreaterThan(comfortableSize);
   await expect(page.locator(".ll-editor-host .view-line").first()).toContainText("#include");
-  await page.getByRole("button", { name: /Step/ }).click();
-  await expect(page.getByText(/STEP 001/)).toBeVisible();
+  await page.getByRole("button", { name: /Avançar/ }).click();
+  await expect(page.getByText(/ETAPA 001/)).toBeVisible();
   await page.waitForTimeout(350);
   await page.screenshot({ path: "../../artifacts/low-level-lab.png", fullPage: false });
+});
+
+test("switches the Low-Level Lab between C to Assembly and inferred C from Assembly", async ({ page }) => {
+  await page.goto("/labs/low-level");
+
+  const direction = page.locator(".ll-conversion-switch");
+  await expect(direction.getByRole("button").first()).toHaveAttribute("aria-pressed", "true");
+  await direction.getByRole("button").nth(1).click();
+  await expect(page.getByText("C inferido / pseudocódigo", { exact: true })).toBeVisible();
+  await expect(page.getByText("NÃO É O SOURCE ORIGINAL", { exact: true })).toBeVisible();
+
+  const editorInput = page.getByRole("textbox", { name: "Editor content" });
+  await editorInput.focus();
+  await page.keyboard.press("Control+A");
+  await page.keyboard.insertText("sum:\nmov eax, edi\nadd eax, esi\nret\n");
+  await expect(page.locator(".ll-inferred-c-lines")).toContainText("result += rsi_arg1;");
+  await page.screenshot({ path: "../../artifacts/low-level-bidirectional.png", fullPage: false });
+
+  await page.getByRole("button", { name: "EDITAR .C" }).click();
+  await expect(page.getByText("Assembly / código de máquina", { exact: true })).toBeVisible();
+  await expect(page.locator(".ll-file-tabs")).toContainText("inferred.c");
 });
 
 test("rebuilds the 2D and 3D Low-Level Lab models while source code is edited", async ({ page }) => {
@@ -75,7 +96,7 @@ test("rebuilds the 2D and 3D Low-Level Lab models while source code is edited", 
 test("runs editable packet scenarios across every Network Lab tool", async ({ page }) => {
   await page.goto("/labs/network");
   await expect(page.getByText("NETWORK LAB", { exact: true })).toBeVisible();
-  await expect(page.getByText("EDUCATIONAL SIMULATION", { exact: true })).toBeVisible();
+  await expect(page.getByText("SIMULAÇÃO CONTROLADA", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Topologia interativa da rede")).toBeVisible();
   const topologyScene = page.locator(".network-topology-scene");
   await expect.poll(() => topologyScene.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThan(300);
@@ -87,16 +108,16 @@ test("runs editable packet scenarios across every Network Lab tool", async ({ pa
   await page.getByRole("button", { name: "Próximo passo" }).click();
   await expect(page.locator(".network-packet-summary")).toContainText("DNS QUERY");
 
-  await page.getByRole("button", { name: "Encapsulation", exact: true }).click();
+  await page.getByRole("button", { name: "Encapsulamento", exact: true }).click();
   await expect(page.getByLabel("Inspector de encapsulamento")).toContainText("UDP");
   await page.getByRole("button", { name: /Internet.*IPv4/ }).last().click();
   await expect(page.locator(".network-layer-detail")).toContainText("198.51.100.53");
 
   const traceBeforeEdit = await page.locator(".network-lab-header").textContent();
-  await page.getByLabel("Application payload").fill("AAAA lab.changed.example");
+  await page.getByLabel("Payload da aplicação").fill("AAAA lab.changed.example");
   await expect.poll(() => page.locator(".network-lab-header").textContent()).not.toBe(traceBeforeEdit);
 
-  await page.getByRole("button", { name: "Packet flow", exact: true }).click();
+  await page.getByRole("button", { name: "Fluxo de pacotes", exact: true }).click();
   await expect(page.getByLabel("Fluxo temporal de pacotes")).toContainText(/DNS RESPONSE/i);
   await page.getByRole("button", { name: "Socket API", exact: true }).click();
   await page.getByRole("button", { name: "Winsock", exact: true }).click();
@@ -143,7 +164,7 @@ test("offers readable C and C++ IntelliSense in the coding editor", async ({ pag
 test("steps through the memory visualizer", async ({ page }) => {
   await page.goto("/labs/memory");
   await expect(page.getByRole("heading", { name: /Veja o endereço/ })).toBeVisible();
-  await page.getByRole("button", { name: "Run trace" }).click();
+  await page.getByRole("button", { name: "Executar trace" }).click();
   await expect(page.getByText("ptr recebe &x")).toBeVisible({ timeout: 4_000 });
 });
 
@@ -165,7 +186,7 @@ test("loads Stack/Heap, Allocator and Memory Bugs workbenches", async ({ page })
     await page.mouse.wheel(0, -120);
   }
   await page.getByRole("button", { name: "Próxima etapa" }).click();
-  await expect(page.locator(".memory-step-count")).toHaveText("STEP 2 / 4");
+  await expect(page.locator(".memory-step-count")).toHaveText("ETAPA 2 / 4");
   await expect(page.getByText("saved RBP", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Allocator", exact: true }).click();
@@ -173,10 +194,10 @@ test("loads Stack/Heap, Allocator and Memory Bugs workbenches", async ({ page })
   await expect(page.getByRole("button", { name: /Bump allocator/ })).toBeVisible();
   await page.getByRole("button", { name: "Próxima etapa" }).click();
   await page.getByRole("button", { name: "Próxima etapa" }).click();
-  await expect(page.locator(".memory-step-count")).toHaveText("STEP 3 / 4");
+  await expect(page.locator(".memory-step-count")).toHaveText("ETAPA 3 / 4");
   await expect(page.getByText("alignment padding", { exact: true })).toBeVisible();
 
-  await page.getByRole("button", { name: "Memory bugs", exact: true }).click();
+  await page.getByRole("button", { name: "Bugs de memória", exact: true }).click();
   await expect(page.getByRole("heading", { name: /primeira operação inválida/ })).toBeVisible();
   await page.getByRole("button", { name: "Ir para etapa 4: guard é corrompido" }).click();
   await expect(page.getByText("Stack buffer overflow", { exact: true })).toBeVisible();
@@ -189,18 +210,77 @@ test("loads Stack/Heap, Allocator and Memory Bugs workbenches", async ({ page })
 test("steps Assembly and exposes changed CPU state", async ({ page }) => {
   await page.goto("/labs/assembly?scenario=sum");
   await expect(page.getByRole("heading", { name: /Execute a instrução/ })).toBeVisible();
-  await page.getByRole("button", { name: /Step Into/ }).click();
+  await page.getByRole("button", { name: /Entrar/ }).click();
   await expect(page.getByText("0x000000000000000a")).toBeVisible();
-  await expect(page.getByText(/STEP 1\/4/)).toBeVisible();
+  await expect(page.getByText(/ETAPA 1\/4/)).toBeVisible();
 });
 
 test("compares compiler output, opcodes and ABIs", async ({ page }) => {
   await page.goto("/labs/compiler#abi");
-  await expect(page.getByRole("heading", { name: /Veja o que o compilador/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Navegue pela transformação/ })).toBeVisible();
   await page.getByLabel("Níveis de otimização").getByRole("button", { name: /-O0/ }).click();
   await expect(page.locator(".compiler-metrics").getByText("stack frame", { exact: true })).toBeVisible();
   await expect(page.getByRole("table", { name: "Opcodes gerados" })).toBeVisible();
   await expect(page.locator(".abi-columns").getByText(/SYSTEM V AMD64/i)).toBeVisible();
+});
+
+test("labels compiler snapshots as models and runner output as a real artifact", async ({ page }) => {
+  await page.route("**/api/executions", async (route) => {
+    await route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({ jobId: "compiler-e2e", status: "queued" }) });
+  });
+  await page.route("**/api/executions/compiler-e2e", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        id: "compiler-e2e",
+        status: "completed",
+        createdAt: new Date(0).toISOString(),
+        result: {
+          compileExitCode: 0,
+          runExitCode: 0,
+          compileStdout: "",
+          compileStderr: "",
+          stdout: "",
+          stderr: "",
+          durationMs: 18,
+          timedOut: false,
+          truncated: false,
+          diagnostics: [],
+          analysis: { headline: "Build concluído", summary: "ok", category: "success", suggestions: [] },
+          artifacts: {
+            disassembly: "0000000000001130 <soma(int, int)>:\n  1130: 8d 04 37  lea (%rdi,%rsi,1),%eax",
+            sections: "[Nr] Name      Type\n[15] .text     PROGBITS\n[24] .data     PROGBITS",
+            provenance: "real-compiler-artifact",
+            addressSemantics: "link-time-virtual-address"
+          }
+        }
+      })
+    });
+  });
+
+  await page.goto("/labs/compiler");
+  await expect(page.getByText("MODELO EDUCACIONAL", { exact: true }).first()).toBeVisible();
+  await page.locator(".compiler-controls select").first().selectOption("GCC");
+  await page.getByRole("button", { name: "Gerar ELF real" }).click();
+  await expect(page.getByText("ARTEFATO REAL", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/soma\(int, int\)/)).toBeVisible();
+  await page.getByRole("button", { name: "Sections ELF" }).click();
+  await expect(page.locator(".compiler-artifacts pre")).toContainText(".text");
+});
+
+test("visualizes a controlled hook without claiming a real machine trace", async ({ page }) => {
+  await page.goto("/labs/game-security?view=hook");
+  const workbench = page.getByLabel("Laboratório visual de hooks controlados");
+  await expect(workbench).toBeVisible();
+  await expect(workbench.getByText("MODELO EDUCACIONAL", { exact: true })).toBeVisible();
+  await expect(workbench.getByText("SIMULAÇÃO CONTROLADA", { exact: true })).toBeVisible();
+  await expect(workbench.getByText("CHAMADA DIRETA", { exact: true })).toBeVisible();
+  await workbench.getByRole("button", { name: "Instalar hook do lab" }).click();
+  await expect(workbench.getByText("INTERCEPTAÇÃO ARMADA", { exact: true })).toBeVisible();
+  await workbench.getByRole("button", { name: "Chamar ApplyDamage(10)" }).click();
+  await expect(workbench.locator(".hook-console pre")).toContainText("ApplyDamage(100, 10) → 90");
+  await expect(workbench.getByText(/destino = próxima instrução \+ rel32/)).toBeVisible();
 });
 
 test("opens deep-linked Windows and graphics inspectors", async ({ page }) => {
@@ -209,9 +289,9 @@ test("opens deep-linked Windows and graphics inspectors", async ({ page }) => {
   await expect(page.getByText("Optional Header", { exact: true }).first()).toBeVisible();
 
   await page.goto("/labs/graphics?view=pipeline");
-  await expect(page.getByText("GRAPHICS PIPELINE")).toBeVisible();
-  await page.getByRole("button", { name: /Rasterization/ }).first().click();
-  await expect(page.getByText(/Triangles become covered fragments/)).toBeVisible();
+  await expect(page.locator(".pipeline-stage-list > header")).toContainText("PIPELINE GRÁFICO");
+  await page.getByRole("button", { name: /Rasterização/ }).first().click();
+  await expect(page.getByText(/Triângulos se tornam fragments/)).toBeVisible();
 });
 
 test("opens real module and topic lessons from the curriculum", async ({ page }) => {
@@ -223,6 +303,8 @@ test("opens real module and topic lessons from the curriculum", async ({ page })
   await page.locator(".course-topic-grid").getByRole("link", { name: /Windows x64/ }).click();
   await expect(page.getByRole("heading", { name: "Windows x64", exact: true })).toBeVisible();
   await expect(page.getByText(/RCX, RDX, R8 e R9/).first()).toBeVisible();
+  await expect(page.getByLabel("Mapa da aula")).toBeVisible();
+  await expect(page.getByText(/COMPREENDER/).first()).toBeVisible();
   await expect(page.getByRole("button", { name: /Marcar como concluída/ })).toBeVisible();
 });
 
@@ -272,18 +354,18 @@ test("saves a topic completion and refreshes real sidebar progress", async ({ pa
 
 test("opens the Game Security Lab input observer, W2S HUD and fictional anti-cheat", async ({ page }) => {
   await page.goto("/labs/game-security");
-  await expect(page.getByRole("heading", { name: /Understand the game/ })).toBeVisible();
-  await expect(page.getByText(/Lab games only/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Entenda o jogo/ })).toBeVisible();
+  await expect(page.getByText(/somente jogos do lab/)).toBeVisible();
   await expect(page.getByLabel("Arena educacional top-down")).toBeVisible();
-  await page.getByRole("button", { name: "Mini Anti-Cheat" }).click();
+  await page.getByRole("button", { name: "Mini anti-cheat" }).click();
   await expect(page.getByText(/Bypass research/)).toBeVisible();
   await page.getByRole("button", { name: "Teleport poke" }).click();
   await expect(page.getByText(/SuspiciousInput/).first()).toBeVisible();
-  await page.getByRole("button", { name: "World / Aim" }).click();
+  await page.getByRole("button", { name: "Mundo / Mira" }).click();
   await expect(page.getByText(/Não há assistência contra jogadores reais/)).toBeVisible();
   await expect(page.getByLabel(/World to screen overlay for TRAINING_DRONE_A/)).toBeVisible();
   await expect(page.getByText("pitch", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Input System" }).click();
+  await page.getByRole("button", { name: "Sistema de entrada" }).click();
   const inputObserver = page.getByLabel("Input observer do Game Security Lab");
   await inputObserver.focus();
   await page.keyboard.down("w");
@@ -293,16 +375,32 @@ test("opens the Game Security Lab input observer, W2S HUD and fictional anti-che
   await expect(page.getByText(/Space reconhecido · count 1/)).toBeVisible();
 });
 
+test("turns Game Security challenges into an evidence-driven investigation", async ({ page }) => {
+  await page.goto("/labs/game-security?view=challenges");
+  const investigation = page.getByLabel(/ROTEIRO DE INVESTIGAÇÃO: Do estado da engine/);
+  await expect(investigation).toBeVisible();
+  await expect(investigation.getByText("Encontre a posição do player", { exact: true }).last()).toBeVisible();
+  const validate = investigation.getByRole("button", { name: "Validar hipótese" });
+  await expect(validate).toBeDisabled();
+  await investigation.getByRole("button", { name: /Selecionar LAB_PLAYER/ }).click();
+  await investigation.getByRole("button", { name: /Comparar os bytes de position.x/ }).click();
+  await investigation.getByRole("button", { name: /Confirmar que position.y/ }).click();
+  await investigation.getByPlaceholder(/Descreva a relação/).fill("Os writes de quatro bytes em X e Z acompanham o tick, enquanto Y permanece invariante.");
+  await expect(validate).toBeEnabled();
+  await validate.click();
+  await expect(investigation.getByText("CONCLUSÃO VALIDADA", { exact: true })).toBeVisible();
+});
+
 test("opens the Security Lab overflow model and keeps the sandbox charter visible", async ({ page }) => {
   await page.goto("/labs/security");
-  await expect(page.getByRole("heading", { name: /Entenda\. Quebre no lab/ })).toBeVisible();
-  await expect(page.getByText(/Disposable sandbox/)).toBeVisible();
-  await expect(page.getByLabel("Modelo educacional de stack overflow")).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Entrada → estado → falha/ })).toBeVisible();
+  await expect(page.getByText(/sandbox descartável/)).toBeVisible();
+  await expect(page.getByLabel("Bancada de análise de corrupção de memória")).toBeVisible();
   await page.getByLabel("Input do overflow educacional").fill("AAAAAAAAAAAAAAAA");
-  await expect(page.getByText(/would be affected/).first()).toBeVisible();
-  await page.getByRole("button", { name: "Ver versão segura" }).click();
-  await expect(page.getByText(/Nenhum store fora do objeto/)).toBeVisible();
-  await page.getByRole("button", { name: "Malware Analysis" }).click();
-  await expect(page.getByText("FAKE_TOKEN_123")).toBeVisible();
+  await expect(page.getByText("buffer +0x08", { exact: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: /versão limitada/ }).click();
+  await expect(page.getByText("nenhum write fora do objeto", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Análise de binário" }).click();
+  await expect(page.getByText("FAKE_TOKEN_123", { exact: true })).toBeVisible();
   await expect(page.getByText(/não implica malícia|Uma API não é maliciosa/)).toBeVisible();
 });

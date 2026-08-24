@@ -1,7 +1,7 @@
 "use client";
 
 import type { ProgressSnapshot } from "@0xlab/contracts";
-import { Check, ChevronRight, Circle, LockKeyhole, MoreHorizontal } from "lucide-react";
+import { Check, ChevronRight, Circle, LockKeyhole, PanelLeftClose } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -15,7 +15,7 @@ function LessonIcon({ status }: { status: "completed" | "current" | "available" 
   return <Circle fill={status === "current" ? "currentColor" : "none"} size={9} strokeWidth={1.5} />;
 }
 
-export function CourseSidebar() {
+export function CourseSidebar({ onCollapse }: { readonly onCollapse: () => void }) {
   const pathname = usePathname();
   const [completedLessonIds, setCompletedLessonIds] = useState<readonly string[]>([]);
   const trackId = pathname.startsWith("/labs/assembly") || pathname.startsWith("/labs/compiler")
@@ -71,8 +71,8 @@ export function CourseSidebar() {
     <aside className="course-sidebar" aria-label="Conteúdo da trilha">
       <div className="sidebar-heading">
         <span>Explorer / {selectedTrack.shortTitle}</span>
-        <button className="icon-button" type="button" aria-label="Opções da trilha">
-          <MoreHorizontal size={14} />
+        <button className="icon-button" type="button" onClick={onCollapse} aria-label="Recolher navegação da trilha" title="Recolher navegação da trilha">
+          <PanelLeftClose size={14} />
         </button>
       </div>
 

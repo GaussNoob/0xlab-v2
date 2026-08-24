@@ -4,17 +4,29 @@ import {
   Check,
   ChevronRight,
   CircleHelp,
+  CircleX,
   Eye,
   FlaskConical,
   KeyRound,
   Lightbulb,
+  LoaderCircle,
   LockKeyhole,
+  Play,
   Send,
   TestTube2
 } from "lucide-react";
-import { useState } from "react";
-import { CodeBlock, type CodeDestination } from "@/components/ui/code-block";
+import { useMemo, useState } from "react";
+import { executeSandbox } from "@/lib/sandbox-execution";
+import {
+  executableTests,
+  groupTestsByStdin,
+  judgeCheck,
+  sandboxLanguage,
+  storeCodeImport,
+  type CheckVerdict
+} from "@/modules/learning/exercise-sandbox";
 import type { LessonExercise, PredictionStudy } from "@/modules/learning/lesson-study";
+import { CodeBlock, type CodeDestination } from "@/components/ui/code-block";
 
 interface LessonPracticeWorkbenchProps {
   readonly lessonId: string;
@@ -28,7 +40,8 @@ interface EvidenceState {
 }
 
 function destinationForLanguage(language: string): CodeDestination | undefined {
-  if (language === "c" || language === "cpp" || language === "asm") return "low-level";
+  if (language === "c" || language === "cpp") return "playground";
+  if (language === "asm") return "low-level";
   return undefined;
 }
 
@@ -69,7 +82,7 @@ function PredictionPanel({ lessonId, prediction }: { readonly lessonId: string; 
   return (
     <section className="prediction-panel">
       <header>
-        <span><Eye size={13} /> PREDICT BEFORE RUN</span>
+        <span><Eye size={13} /> PREVEJA ANTES DE EXECUTAR</span>
         <small>A resposta permanece oculta até você registrar uma hipótese.</small>
       </header>
       <div className="prediction-copy">
@@ -112,15 +125,79 @@ function ExerciseCard({ lessonId, exercise }: { readonly lessonId: string; reado
   const [hintCount, setHintCount] = useState(0);
   const [solutionVisible, setSolutionVisible] = useState(false);
   const [registered, setRegistered] = useState(false);
+  const [workspace, setWorkspace] = useState(exercise.starter?.source ?? "");
+  const [verdicts, setVerdicts] = useState<readonly CheckVerdict[] | null>(null);
+  const [evalError, setEvalError] = useState<string | null>(null);
+  const [isEvaluating, setIsEvaluating] = useState(false);
   const canRegister = attempt.trim().length >= 20;
+  const language = sandboxLanguage(exercise.starter?.language);
+  const automatic = executableTests(exercise);
+  const handoff = useMemo(() => ({
+    lessonId,
+    exerciseId: exercise.id,
+    title: exercise.title,
+    tests: exercise.tests
+  }), [exercise.id, exercise.tests, exercise.title, lessonId]);
 
-  function registerAttempt() {
-    if (!canRegister) return;
+  function registerAttempt(fromSandbox = false) {
+    if (!fromSandbox && !canRegister) return;
     setRegistered(true);
     recordEvidence(lessonId, (current) => ({
       ...current,
       attempts: [...new Set([...(current.attempts ?? []), exercise.id])]
     }));
+  }
+
+  async function evaluate() {
+    if (!language || !exercise.starter || automatic.length === 0 || isEvaluating) return;
+    setIsEvaluating(true);
+    setEvalError(null);
+    const next: CheckVerdict[] = exercise.tests.map((test, index) => ({
+      index,
+      label: test.label,
+      passed: false,
+      automatic: Boolean(test.check),
+      detail: test.check ? "Na fila do sandbox…" : "Caso manual — descreva a evidência na estratégia."
+    }));
+    setVerdicts(next);
+    try {
+      for (const group of groupTestsByStdin(exercise.tests)) {
+        const job = await executeSandbox({
+          language,
+          files: [{ name: exercise.starter.filename, content: workspace }],
+          stdin: group.stdin
+        });
+        const result = job.result;
+        for (const { index, test } of group.tests) {
+          if (!test.check) continue;
+          if (!result) {
+            next[index] = { index, label: test.label, passed: false, automatic: true, detail: job.error ?? "Sem resultado do runner." };
+            continue;
+          }
+          const judged = judgeCheck(result, test.check);
+          next[index] = { index, label: test.label, passed: judged.passed, automatic: true, detail: judged.detail };
+        }
+        setVerdicts([...next]);
+      }
+      const automaticPassed = next.filter((verdict) => verdict.automatic).every((verdict) => verdict.passed);
+      if (automaticPassed) registerAttempt(true);
+    } catch (error) {
+      setEvalError(error instanceof Error ? error.message : "Não foi possível avaliar no sandbox.");
+    } finally {
+      setIsEvaluating(false);
+    }
+  }
+
+  function openInPlayground() {
+    if (!exercise.starter) return;
+    storeCodeImport({
+      source: workspace.trim() || exercise.starter.source.trim(),
+      filename: exercise.starter.filename,
+      language: exercise.starter.language,
+      destination: "playground",
+      exercise: handoff
+    });
+    window.location.assign("/playground?source=exercise");
   }
 
   return (
@@ -142,8 +219,22 @@ function ExerciseCard({ lessonId, exercise }: { readonly lessonId: string; reado
           filename={exercise.starter.filename}
           language={exercise.starter.language}
           openIn={destinationForLanguage(exercise.starter.language)}
-          actionLabel="Open in Low-Level Lab"
+          actionLabel={exercise.starter.language === "asm" ? "Abrir no Lab de Baixo Nível" : "Avaliar no Playground"}
+          exercise={language ? handoff : undefined}
         />
+      ) : null}
+
+      {language && exercise.starter ? (
+        <label className="exercise-workspace">
+          <span>Workspace · compilado e testado no sandbox do playground</span>
+          <textarea
+            rows={Math.min(18, Math.max(8, workspace.split("\n").length + 1))}
+            value={workspace}
+            spellCheck={false}
+            onChange={(event) => { setWorkspace(event.target.value); setVerdicts(null); setRegistered(false); }}
+            aria-label={`Código do exercício ${exercise.title}`}
+          />
+        </label>
       ) : null}
 
       <label className="exercise-attempt">
@@ -159,7 +250,7 @@ function ExerciseCard({ lessonId, exercise }: { readonly lessonId: string; reado
       <div className="exercise-hints">
         <header><CircleHelp size={12} /><span>Ajuda progressiva</span><small>{hintCount} / 3 abertas</small></header>
         {exercise.hints.slice(0, hintCount).map((hint, index) => (
-          <p key={hint}><span>HINT {index + 1}</span>{hint}</p>
+          <p key={hint}><span>DICA {index + 1}</span>{hint}</p>
         ))}
         {hintCount < exercise.hints.length ? (
           <button type="button" onClick={() => setHintCount((current) => Math.min(3, current + 1))}>
@@ -169,22 +260,54 @@ function ExerciseCard({ lessonId, exercise }: { readonly lessonId: string; reado
       </div>
 
       <section className="exercise-tests" aria-label={`Testes de ${exercise.title}`}>
-        <header><TestTube2 size={12} /><span>Casos públicos</span><small>requisitos verificáveis</small></header>
-        {exercise.tests.map((test, index) => (
-          <div key={`${test.label}-${index}`}><span>TEST {index + 1}</span><strong>{test.label}</strong><p>{test.requirement}</p></div>
-        ))}
+        <header>
+          <TestTube2 size={12} />
+          <span>Casos públicos</span>
+          <small>{automatic.length ? `${automatic.length} automáticos no playground` : "requisitos verificáveis"}</small>
+        </header>
+        {exercise.tests.map((test, index) => {
+          const verdict = verdicts?.find((item) => item.index === index);
+          return (
+            <div data-status={verdict ? (verdict.automatic ? (verdict.passed ? "pass" : "fail") : "manual") : (test.check ? "auto" : "manual")} key={`${test.label}-${index}`}>
+              <span>TESTE {index + 1}</span>
+              <strong>{test.label}</strong>
+              <p>{verdict?.detail ?? test.requirement}</p>
+            </div>
+          );
+        })}
         <footer><LockKeyhole size={11} /><strong>Testes ocultos</strong><span>{exercise.hiddenTests}</span></footer>
       </section>
 
+      {evalError ? <p className="exercise-eval-error" role="alert">{evalError}</p> : null}
+
       <div className="exercise-actions">
-        <button className="button-secondary" type="button" onClick={registerAttempt} disabled={!canRegister || registered}>
+        {language && automatic.length > 0 ? (
+          <button className="button-primary" type="button" onClick={() => void evaluate()} disabled={isEvaluating}>
+            {isEvaluating ? <LoaderCircle className="spin" size={12} /> : <Play size={12} fill="currentColor" />}
+            {isEvaluating ? "Avaliando no sandbox…" : "Compilar e avaliar"}
+          </button>
+        ) : null}
+        {language ? (
+          <button className="button-secondary" type="button" onClick={openInPlayground}>
+            <Play size={12} /> Abrir no Playground
+          </button>
+        ) : null}
+        <button className="button-secondary" type="button" onClick={() => registerAttempt()} disabled={!canRegister || registered}>
           {registered ? <Check size={12} /> : <Send size={12} />}{registered ? "Tentativa registrada" : "Registrar tentativa"}
         </button>
         <button type="button" onClick={() => setSolutionVisible(true)} disabled={!canRegister || solutionVisible}>
-          <KeyRound size={12} /> Show Solution
+          <KeyRound size={12} /> Mostrar solução
         </button>
         {!canRegister ? <small>Registre ao menos sua estratégia antes de abrir a solução.</small> : null}
       </div>
+
+      {verdicts?.some((verdict) => verdict.automatic) ? (
+        <p className="exercise-eval-summary" data-pass={verdicts.filter((verdict) => verdict.automatic).every((verdict) => verdict.passed)}>
+          {verdicts.filter((verdict) => verdict.automatic).every((verdict) => verdict.passed)
+            ? <><Check size={13} /> Casos automáticos passaram. A tentativa foi registrada.</>
+            : <><CircleX size={13} /> Algum caso automático falhou. Ajuste o workspace e avalie de novo.</>}
+        </p>
+      ) : null}
 
       {solutionVisible ? (
         <section className="exercise-solution">
@@ -203,7 +326,7 @@ function ExerciseCard({ lessonId, exercise }: { readonly lessonId: string; reado
           </div>
         </section>
       ) : null}
-      <footer className="exercise-next"><span>IMPLEMENTE</span><ChevronRight size={10} /><span>EXECUTE</span><ChevronRight size={10} /><span>QUEBRE</span><ChevronRight size={10} /><span>DEBUG</span><ChevronRight size={10} /><span>EXPLIQUE</span></footer>
+      <footer className="exercise-next"><span>IMPLEMENTE</span><ChevronRight size={10} /><span>EXECUTE</span><ChevronRight size={10} /><span>QUEBRE</span><ChevronRight size={10} /><span>DEPURE</span><ChevronRight size={10} /><span>EXPLIQUE</span></footer>
     </article>
   );
 }

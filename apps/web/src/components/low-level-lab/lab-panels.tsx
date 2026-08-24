@@ -2,10 +2,12 @@
 
 import type { ReactNode } from "react";
 import {
+  AlertTriangle,
   Box,
   Braces,
   ChevronRight,
   EyeOff,
+  FilePlus2,
   Maximize2,
   Minimize2,
   Move,
@@ -13,6 +15,7 @@ import {
   Rotate3D
 } from "lucide-react";
 import { formatHex } from "./simulator";
+import type { AssemblyToCResult } from "./assembly-to-c";
 import type { CTraceEvent, CpuState, PanelId, RegisterName, SimulationEvent, SourceVisualModel, SourceVisualNode, VisualizerKind } from "./types";
 
 export interface AssemblyRow {
@@ -139,6 +142,60 @@ export function AssemblyPane({ rows, hasRealArtifact, previewKind, activeSourceL
   );
 }
 
+interface InferredCPaneProps {
+  readonly result: AssemblyToCResult;
+  readonly activeAssemblyLine?: number | undefined;
+  readonly onSelectAssemblyLine: (line: number) => void;
+  readonly onCreateEditableFile: () => void;
+}
+
+function evidenceLabel(lines: readonly number[]): string {
+  if (!lines.length) return "MODELO";
+  if (lines.length === 1) return `ASM ${lines[0]}`;
+  return `ASM ${lines[0]}–${lines.at(-1)}`;
+}
+
+export function InferredCPane({ result, activeAssemblyLine, onSelectAssemblyLine, onCreateEditableFile }: InferredCPaneProps) {
+  const coverage = result.totalInstructions
+    ? Math.round(result.supportedInstructions / result.totalInstructions * 100)
+    : 0;
+  const firstWarning = result.warnings[0];
+
+  return (
+    <div className="ll-inferred-c-pane">
+      <div className="ll-inference-origin">
+        <div><span>RECONSTRUÇÃO INFERIDA</span><small>Atualiza enquanto você edita o Assembly</small></div>
+        <strong title={`${result.supportedInstructions} de ${result.totalInstructions} instruções interpretadas`}>{coverage}%</strong>
+        <button type="button" onClick={onCreateEditableFile} disabled={!result.totalInstructions} title="Criar uma cópia C editável no workspace"><FilePlus2 size={10} />EDITAR .C</button>
+      </div>
+      <div className="ll-inferred-c-head"><span>LINHA</span><span>C / PSEUDOCÓDIGO</span><span>EVIDÊNCIA</span></div>
+      <div className="ll-inferred-c-lines">
+        {result.lines.map((line, index) => {
+          const assemblyLine = line.assemblyLines[0];
+          return (
+            <button
+              type="button"
+              key={line.id}
+              data-active={Boolean(activeAssemblyLine && line.assemblyLines.includes(activeAssemblyLine))}
+              data-linked={Boolean(assemblyLine)}
+              onClick={() => { if (assemblyLine) onSelectAssemblyLine(assemblyLine); }}
+              title={line.explanation}
+            >
+              <span>{String(index + 1).padStart(2, "0")}</span>
+              <code>{line.text || " "}</code>
+              <i data-confidence={line.confidence}><b />{evidenceLabel(line.assemblyLines)}</i>
+            </button>
+          );
+        })}
+      </div>
+      <div className="ll-inference-caveat">
+        <AlertTriangle size={11} />
+        <div><strong>NÃO É O SOURCE ORIGINAL</strong><span>{firstWarning ?? "Nomes, tipos, macros e estruturas foram inferidos; use a evidência Assembly para validar cada hipótese."}</span></div>
+      </div>
+    </div>
+  );
+}
+
 interface Visualizer2DProps {
   readonly kind: VisualizerKind;
   readonly state: CpuState;
@@ -207,8 +264,8 @@ interface InspectorOriginProps {
 
 export function InspectorOrigin({ simulation }: InspectorOriginProps) {
   return simulation
-    ? <span className="ll-origin-badge simulated">EDUCATIONAL SIMULATION</span>
-    : <span className="ll-origin-badge unavailable">NATIVE DATA NOT CAPTURED</span>;
+    ? <span className="ll-origin-badge simulated">SIMULAÇÃO EDUCACIONAL</span>
+    : <span className="ll-origin-badge unavailable">DADOS NATIVOS NÃO CAPTURADOS</span>;
 }
 
 interface RegisterInspectorProps {

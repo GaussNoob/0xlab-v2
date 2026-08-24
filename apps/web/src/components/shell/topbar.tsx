@@ -1,21 +1,29 @@
 "use client";
 
 import { Bell, Command, Search, Type } from "lucide-react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const contextByPath: Record<string, string> = {
-  "/": "workbench / resume",
-  "/learn": "learn / curriculum",
-  "/learn/c/pointers": "c-core / pointers / address-and-indirection",
-  "/learn/c/c-pointers/pointers": "c / pointers / modelo-de-memória",
+  "/": "bancada / retomar",
+  "/learn": "aprendizado / currículo",
+  "/learn/c/pointers": "c / ponteiros / endereço e indireção",
+  "/learn/c/c-pointers/pointers": "c / ponteiros / modelo de memória",
   "/playground": "playground / main.c",
-  "/labs/memory": "labs / memory-visualizer",
-  "/labs/network": "labs / network-visualizer",
-  "/labs/security": "labs / security-lab",
-  "/labs/game-security": "labs / game-security",
-  "/labs/low-level": "labs / low-level / untitled-experiment",
-  "/projects": "projects / catalog",
-  "/progress": "progress / overview"
+  "/labs": "laboratórios / índice",
+  "/labs/assembly": "laboratórios / assembly",
+  "/labs/compiler": "laboratórios / compilador",
+  "/labs/graphics": "laboratórios / gráficos",
+  "/labs/memory": "laboratórios / memória",
+  "/labs/network": "laboratórios / redes",
+  "/labs/security": "laboratórios / segurança",
+  "/labs/game-security": "laboratórios / segurança de jogos",
+  "/labs/low-level": "laboratórios / baixo nível",
+  "/labs/windows": "laboratórios / Windows internals",
+  "/projects": "projetos / catálogo",
+  "/progress": "progresso / visão geral",
+  "/review": "revisão / fila",
+  "/settings": "configurações"
 };
 
 interface TopbarProps {
@@ -26,7 +34,7 @@ interface TopbarProps {
 
 export function Topbar({ onOpenCommand, onCycleTextScale, textScale }: TopbarProps) {
   const pathname = usePathname();
-  const context = contextByPath[pathname] ?? "workspace";
+  const context = contextByPath[pathname] ?? "área de trabalho";
 
   return (
     <header className="topbar">
@@ -44,9 +52,9 @@ export function Topbar({ onOpenCommand, onCycleTextScale, textScale }: TopbarPro
           <span>Ir para arquivo, módulo ou ferramenta</span>
           <kbd className="keycap">Ctrl K</kbd>
         </button>
-        <button className="icon-button" type="button" aria-label="Notificações">
+        <Link className="icon-button" href="/review" aria-label="Abrir revisões pendentes" title="Revisões pendentes">
           <Bell size={15} strokeWidth={1.6} />
-        </button>
+        </Link>
       </div>
     </header>
   );
@@ -54,11 +62,11 @@ export function Topbar({ onOpenCommand, onCycleTextScale, textScale }: TopbarPro
 
 function LinkBrand() {
   return (
-    <a className="topbar-brand" href="/" aria-label="0xLAB, início">
+    <Link className="topbar-brand" href="/" aria-label="0xLAB, início">
       <span className="brand-mark">0x</span>
       <span className="brand-copy">LAB</span>
       <span className="brand-channel">// systems</span>
       <Command className="sr-only" />
-    </a>
+    </Link>
   );
 }

@@ -2,6 +2,7 @@
 
 import * as THREE from "three";
 import { useEffect, useRef } from "react";
+import { createVisibilityAwareAnimationLoop } from "@/lib/visibility-aware-raf";
 
 interface GraphicsSceneProps {
   readonly stage: number;
@@ -130,19 +131,17 @@ export function GraphicsScene({ stage, rotation = 22, scale = 1, projection = "p
     }
 
     const clock = new THREE.Clock();
-    let frame = 0;
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     function render() {
       const elapsed = clock.getElapsedTime();
       if (!reduceMotion) object.rotation.y += 0.0022;
       if (shaderMaterial) shaderMaterial.uniforms.uTime!.value = elapsed;
       renderer.render(scene, camera);
-      frame = window.requestAnimationFrame(render);
     }
-    render();
+    const stopAnimation = createVisibilityAwareAnimationLoop(host, render);
 
     return () => {
-      window.cancelAnimationFrame(frame);
+      stopAnimation();
       observer.disconnect();
       scene.traverse((child) => {
         if (child instanceof THREE.Mesh || child instanceof THREE.Points || child instanceof THREE.LineSegments) {

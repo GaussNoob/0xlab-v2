@@ -1,7 +1,8 @@
 .app-shell {
   --font-boost: 0px;
+  --shell-sidebar-width: var(--sidebar-width);
   display: grid;
-  grid-template-columns: var(--activity-width) var(--sidebar-width) minmax(0, 1fr);
+  grid-template-columns: var(--activity-width) var(--shell-sidebar-width) minmax(0, 1fr);
   grid-template-rows: var(--topbar-height) minmax(0, 1fr) var(--statusbar-height);
   width: 100vw;
   height: 100dvh;
@@ -20,7 +21,7 @@
   z-index: 30;
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: calc(var(--activity-width) + var(--sidebar-width)) minmax(0, 1fr) auto;
+  grid-template-columns: calc(var(--activity-width) + var(--shell-sidebar-width)) minmax(0, 1fr) auto;
   align-items: center;
   height: var(--topbar-height);
   border-bottom: 1px solid var(--line-subtle);
@@ -199,6 +200,15 @@
   color: #58636f;
   transition: color 120ms ease;
 }
+
+.activity-sidebar-toggle {
+  border: 0;
+  border-bottom: 1px solid var(--line-subtle);
+  background: transparent;
+  cursor: pointer;
+}
+
+.activity-sidebar-toggle:hover { background: var(--surface-hover); }
 
 .activity-link:hover {
   color: var(--text-secondary);
@@ -399,29 +409,30 @@
   background: var(--canvas);
 }
 
-.app-shell[data-focus-workspace="true"] {
-  grid-template-columns: var(--activity-width) minmax(0, 1fr);
+.app-shell[data-sidebar-collapsed="true"] {
+  --shell-sidebar-width: 0px;
 }
 
-.app-shell[data-focus-workspace="true"] .course-sidebar {
+.app-shell[data-sidebar-collapsed="true"] .course-sidebar {
   display: none;
 }
 
-.app-shell[data-focus-workspace="true"] .workspace-main {
-  grid-column: 2;
-  overflow: hidden;
+.app-shell[data-sidebar-collapsed="true"] .workspace-main {
+  grid-column: 2 / 4;
 }
 
-.app-shell[data-focus-workspace="true"] .topbar {
+.app-shell[data-tool-workspace="true"] .workspace-main { overflow: hidden; }
+
+.app-shell[data-sidebar-collapsed="true"] .topbar {
   grid-template-columns: var(--activity-width) minmax(0, 1fr) auto;
 }
 
-.app-shell[data-focus-workspace="true"] .topbar-brand {
+.app-shell[data-sidebar-collapsed="true"] .topbar-brand {
   padding-inline: 9px;
 }
 
-.app-shell[data-focus-workspace="true"] .topbar-brand .brand-copy,
-.app-shell[data-focus-workspace="true"] .topbar-brand .brand-channel {
+.app-shell[data-sidebar-collapsed="true"] .topbar-brand .brand-copy,
+.app-shell[data-sidebar-collapsed="true"] .topbar-brand .brand-channel {
   display: none;
 }
 
@@ -454,6 +465,7 @@
   align-items: center;
   gap: 5px;
   padding: 0 6px;
+  white-space: nowrap;
 }
 
 .status-dot {
@@ -565,6 +577,8 @@
     display: none;
   }
 
+  .activity-sidebar-toggle { display: none; }
+
   .workspace-main {
     grid-column: 2;
   }
@@ -573,7 +587,8 @@
     grid-template-columns: var(--activity-width) minmax(0, 1fr) auto;
   }
 
-  .topbar-brand .brand-copy {
+  .topbar-brand .brand-copy,
+  .topbar-brand .brand-channel {
     display: none;
   }
 
@@ -585,20 +600,43 @@
 @media (max-width: 620px) {
   :root {
     --activity-width: 44px;
+    --topbar-height: 48px;
+    --statusbar-height: 26px;
   }
 
   .command-trigger {
-    min-width: 28px;
-    width: 28px;
+    min-width: 36px;
+    width: 36px;
+    height: 36px;
     padding: 0;
     justify-content: center;
     border: 0;
     background: transparent;
   }
 
+  .text-scale-trigger,
+  .icon-button {
+    height: 36px;
+  }
+
+  .icon-button { width: 36px; }
+
+  .topbar-actions {
+    gap: 2px;
+    padding-right: 4px;
+  }
+
   .command-trigger > span,
   .command-trigger .keycap,
   .topbar-context span {
+    display: none;
+  }
+
+  .activity-shortcut { display: none; }
+
+  .statusbar { padding-inline: 4px; }
+
+  .statusbar-group:first-child .status-item:nth-child(2) {
     display: none;
   }
 

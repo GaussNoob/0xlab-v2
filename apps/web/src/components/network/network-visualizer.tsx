@@ -26,7 +26,9 @@ import {
   TerminalSquare,
   WifiOff
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { ProvenanceBadge, VisualizationBoot } from "@/components/ui/lab-system";
 import {
   buildNetworkTrace,
   formatPacketHex,
@@ -38,15 +40,19 @@ import {
   type PacketLayer,
   type SimulatedPacket
 } from "./network-simulator";
-import { NetworkTopologyScene } from "./network-topology-scene";
+
+const NetworkTopologyScene = dynamic(() => import("./network-topology-scene").then((module) => module.NetworkTopologyScene), {
+  ssr: false,
+  loading: () => <VisualizationBoot label="Carregando topologia da rede" />
+});
 
 type NetworkView = "topology" | "encapsulation" | "flow" | "sockets";
 type SocketApi = "posix" | "winsock";
 
 const VIEW_TABS: readonly { readonly id: NetworkView; readonly label: string; readonly icon: typeof Network }[] = [
-  { id: "topology", label: "Topology", icon: Network },
-  { id: "encapsulation", label: "Encapsulation", icon: Layers3 },
-  { id: "flow", label: "Packet flow", icon: ListTree },
+  { id: "topology", label: "Topologia", icon: Network },
+  { id: "encapsulation", label: "Encapsulamento", icon: Layers3 },
+  { id: "flow", label: "Fluxo de pacotes", icon: ListTree },
   { id: "sockets", label: "Socket API", icon: TerminalSquare }
 ] as const;
 
@@ -134,19 +140,19 @@ export function NetworkVisualizer() {
       <header className="network-lab-header">
         <div className="network-title">
           <span className="network-mark"><Network size={16} /></span>
-          <div><span>NETWORK LAB</span><strong>Packet &amp; Protocol Workbench</strong></div>
+          <div><span>NETWORK LAB</span><strong>Workbench de pacotes e protocolos</strong></div>
         </div>
         <div className="network-trace-meta">
           <span><CircleDot size={9} />TRACE {trace.fingerprint.toUpperCase()}</span>
-          <span><ShieldCheck size={10} />EDUCATIONAL SIMULATION</span>
-          <span><WifiOff size={10} />NO REAL NETWORK TRAFFIC</span>
+          <ProvenanceBadge kind="simulation" detail="bytes determinísticos" />
+          <span><WifiOff size={10} />SEM TRÁFEGO DE REDE REAL</span>
         </div>
       </header>
 
       <nav className="network-view-tabs" aria-label="Ferramentas do Network Lab">
         {VIEW_TABS.map(({ id, label, icon: Icon }) => <button type="button" key={id} data-active={view === id} aria-pressed={view === id} onClick={() => setView(id)}><Icon size={13} /><span>{label}</span></button>)}
         <span className="network-tabs-spacer" />
-        <div className="network-live-summary"><i data-protocol={trace.protocol}>{trace.protocol}</i><span>{trace.packetCount} packets</span><span>{trace.wireBytes} modeled bytes</span><span>MTU {config.mtu}</span></div>
+        <div className="network-live-summary"><i data-protocol={trace.protocol}>{trace.protocol}</i><span>{trace.packetCount} pacotes</span><span>{trace.wireBytes} bytes modelados</span><span>MTU {config.mtu}</span></div>
       </nav>
 
       <section className="network-workbench">
@@ -166,13 +172,13 @@ export function NetworkVisualizer() {
         <div className="network-transport">
           <button type="button" aria-label="Reiniciar trace" onClick={() => { setStepIndex(0); setPlaying(false); }}><RotateCcw size={13} /></button>
           <button type="button" aria-label="Passo anterior" disabled={safeStepIndex === 0} onClick={() => { setStepIndex((value) => Math.max(0, value - 1)); setPlaying(false); }}><ChevronLeft size={14} /></button>
-          <button className="network-play" type="button" onClick={() => setPlaying((value) => !value)}>{playing ? <Pause size={12} fill="currentColor" /> : <Play size={12} fill="currentColor" />}{playing ? "Pause" : "Play trace"}</button>
+          <button className="network-play" type="button" onClick={() => setPlaying((value) => !value)}>{playing ? <Pause size={12} fill="currentColor" /> : <Play size={12} fill="currentColor" />}{playing ? "Pausar" : "Executar trace"}</button>
           <button type="button" aria-label="Próximo passo" disabled={safeStepIndex === trace.events.length - 1} onClick={() => { setStepIndex((value) => Math.min(trace.events.length - 1, value + 1)); setPlaying(false); }}><ChevronRight size={14} /></button>
         </div>
         <div className="network-timeline" aria-label="Linha do tempo dos pacotes">
           {trace.events.map((item) => <button type="button" key={item.id} data-complete={item.index <= safeStepIndex} data-current={item.index === safeStepIndex} data-packet={Boolean(item.packet)} title={`${item.index + 1}. ${item.title}`} onClick={() => { setStepIndex(item.index); setPlaying(false); }}><i /><span>{String(item.index + 1).padStart(2, "0")}</span><small>{item.phase}</small></button>)}
         </div>
-        <div className="network-step-count"><span>STEP</span><strong>{String(safeStepIndex + 1).padStart(2, "0")} / {String(trace.events.length).padStart(2, "0")}</strong><small>T+{event.elapsedMs} ms · modeled</small></div>
+        <div className="network-step-count"><span>ETAPA</span><strong>{String(safeStepIndex + 1).padStart(2, "0")} / {String(trace.events.length).padStart(2, "0")}</strong><small>T+{event.elapsedMs} ms · modelado</small></div>
       </footer>
     </div>
   );
@@ -188,9 +194,9 @@ interface ScenarioBuilderProps {
 function ScenarioBuilder({ config, trace, onChoosePreset, onUpdate }: ScenarioBuilderProps) {
   return (
     <aside className="network-scenario-panel">
-      <header><Settings2 size={12} /><strong>TRACE BUILDER</strong><small>editable</small></header>
+      <header><Settings2 size={12} /><strong>CONSTRUTOR DE TRACE</strong><small>editável</small></header>
       <section className="network-presets">
-        <span>SCENARIO</span>
+        <span>CENÁRIO</span>
         <div>{NETWORK_PRESETS.map((preset) => <button type="button" key={preset.id} data-active={config.preset === preset.id} title={preset.description} onClick={() => onChoosePreset(preset.id)}><strong>{preset.name}</strong><small>{preset.protocol}</small></button>)}</div>
       </section>
       <section className="network-config-form">
@@ -201,13 +207,13 @@ function ScenarioBuilder({ config, trace, onChoosePreset, onUpdate }: ScenarioBu
           <label><span>Server port</span><input aria-label="Server port" type="number" disabled={config.preset === "icmp"} value={config.serverPort} onChange={(input) => onUpdate("serverPort", clampNumber(input.target.value, 0))} /></label>
         </div>
         <label><span>MTU (bytes)</span><input aria-label="MTU em bytes" type="number" min={68} max={9000} value={config.mtu} onChange={(input) => onUpdate("mtu", clampNumber(input.target.value, 1500))} /></label>
-        <label className="network-payload-field"><span>Application payload</span><textarea aria-label="Application payload" value={config.payload} spellCheck={false} onChange={(input) => onUpdate("payload", input.target.value)} /></label>
+        <label className="network-payload-field"><span>Payload da aplicação</span><textarea aria-label="Payload da aplicação" value={config.payload} spellCheck={false} onChange={(input) => onUpdate("payload", input.target.value)} /></label>
       </section>
       <section className="network-model-stats">
-        <header><Activity size={11} /><span>MODEL OUTPUT</span></header>
-        <dl><div><dt>Transport</dt><dd>{trace.protocol}</dd></div><div><dt>MSS / max data</dt><dd>{trace.mss} B</dd></div><div><dt>Packets</dt><dd>{trace.packetCount}</dd></div><div><dt>Wire bytes</dt><dd>{trace.wireBytes} B</dd></div></dl>
+        <header><Activity size={11} /><span>SAÍDA DO MODELO</span></header>
+        <dl><div><dt>Transporte</dt><dd>{trace.protocol}</dd></div><div><dt>MSS / dados máx.</dt><dd>{trace.mss} B</dd></div><div><dt>Pacotes</dt><dd>{trace.packetCount}</dd></div><div><dt>Bytes no fio</dt><dd>{trace.wireBytes} B</dd></div></dl>
       </section>
-      {trace.warnings.length ? <section className="network-warnings">{trace.warnings.map((warning) => <p key={warning}><CircleDot size={8} />{warning}</p>)}</section> : <section className="network-valid"><CheckCircle2 size={11} /><span>Scenario model is internally valid.</span></section>}
+      {trace.warnings.length ? <section className="network-warnings">{trace.warnings.map((warning) => <p key={warning}><CircleDot size={8} />{warning}</p>)}</section> : <section className="network-valid"><CheckCircle2 size={11} /><span>O modelo do cenário é internamente válido.</span></section>}
     </aside>
   );
 }
@@ -217,16 +223,16 @@ function TopologyView({ event, trace, config, playing }: { readonly event: Netwo
   const serverActive = event.actor.startsWith("server");
   return (
     <div className="network-topology-view">
-      <header className="network-stage-header"><div><Network size={12} /><strong>LOGICAL PACKET PATH</strong></div><span>RFC 5737 documentation addresses · simulated route</span></header>
+      <header className="network-stage-header"><div><Network size={12} /><strong>CAMINHO LÓGICO DO PACOTE</strong></div><span>endereços de documentação RFC 5737 · rota simulada</span></header>
       <NetworkTopologyScene event={event} trace={trace} playing={playing} />
       <div className="network-topology-hud">
         <section className="network-endpoint-state client" data-active={clientActive}>
-          <header><span><i />CLIENT SOCKET</span><strong>{event.clientState}</strong></header>
+          <header><span><i />SOCKET CLIENTE</span><strong>{event.clientState}</strong></header>
           <code>{config.clientIp}{trace.protocol === "ICMP" ? "" : `:${config.clientPort}`}</code>
           <footer><small>{clientActive ? "ACTIVE ENDPOINT" : "LOCAL ENDPOINT"}</small><span>CLIENT → ROUTE</span></footer>
         </section>
         <section className="network-endpoint-state server" data-active={serverActive}>
-          <header><span><i />SERVER SOCKET</span><strong>{event.serverState}</strong></header>
+          <header><span><i />SOCKET SERVIDOR</span><strong>{event.serverState}</strong></header>
           <code>{config.serverIp}{trace.protocol === "ICMP" ? "" : `:${config.serverPort}`}</code>
           <footer><small>{serverActive ? "ACTIVE ENDPOINT" : "REMOTE ENDPOINT"}</small><span>ROUTE → SERVER</span></footer>
         </section>
@@ -236,7 +242,7 @@ function TopologyView({ event, trace, config, playing }: { readonly event: Netwo
           <footer><span><Boxes size={11} />MTU {config.mtu} B</span><span>4 modeled hops</span><span>no interfaces</span></footer>
         </section>
         <section className="network-current-event" data-packet={Boolean(event.packet)}>
-          <header><span>STEP {String(event.index + 1).padStart(2, "0")}</span><small>{event.phase}</small>{event.packet ? <strong>{event.packet.direction} · {event.packet.totalBytes} B</strong> : <strong>STATE TRANSITION</strong>}</header>
+          <header><span>ETAPA {String(event.index + 1).padStart(2, "0")}</span><small>{event.phase}</small>{event.packet ? <strong>{event.packet.direction} · {event.packet.totalBytes} B</strong> : <strong>TRANSIÇÃO DE ESTADO</strong>}</header>
           <div><h2>{event.title}</h2><p>{event.detail}</p></div>
           <dl><div><dt>Application call</dt><dd>{event.socketCall}</dd></div><div><dt>Kernel action</dt><dd>{event.kernelAction}</dd></div></dl>
         </section>

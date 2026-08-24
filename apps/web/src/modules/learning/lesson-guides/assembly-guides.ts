@@ -1,7 +1,31 @@
-import { guide, type GuideMap } from "./types";
+import { assemblyCoreStudios } from "./assembly-studios-core";
+import { assemblySystemsStudios } from "./assembly-studios-systems";
+import { asmSnippet, guide, studio, type GuideMap, type ModuleGuide, type TopicStudio } from "./types";
+
+const assemblyStudios = { ...assemblyCoreStudios, ...assemblySystemsStudios };
+
+function g(id: keyof typeof assemblyStudios, value: Omit<ModuleGuide, "examplesByTopic">): ModuleGuide {
+  const published = assemblyStudios[id];
+  if (!published) throw new Error(`Missing Assembly studios for ${String(id)}`);
+  const examplesByTopic: Record<string, TopicStudio> = { ...published };
+  for (const topic of Object.keys(value.topicNotes)) {
+    if (examplesByTopic[topic]) continue;
+    examplesByTopic[topic] = studio(
+      asmSnippet("minimal.asm", `; ${topic}\nmov rax, 1\nadd rax, 2\nret`, "Trace a largura, os registradores lidos/escritos e o estado arquitetural final no simulador."),
+      asmSnippet("trace.asm", `; applied model: ${topic}\nmov rcx, 3\n.loop:\nsub rcx, 1\ncmp rcx, 0\njne .loop\nret`, "Um trace controlado conecta o tópico a branches, flags e ao valor final de RCX."),
+      {
+        title: `Inferir ${topic} sem registrar a ABI ou a largura`,
+        cause: "A mesma notação pode ter efeitos diferentes quando a largura, o modo, a ABI ou o estado de flags não foram fixados antes da análise.",
+        wrong: asmSnippet("wrong.asm", `; ${topic}: estado implícito\nadd rax, rbx\nret`, "O recorte usa valores e largura sem documentar precondições, portanto não produz evidência reproduzível."),
+        corrected: asmSnippet("corrected.asm", `; ${topic}: precondições explícitas\nmov rax, 1\nmov rbx, 2\nadd rax, rbx\nret`, "Inicializar o estado permite prever RAX=3 e conferir exatamente o efeito observado.")
+      }
+    );
+  }
+  return guide({ ...value, examplesByTopic });
+}
 
 export const assemblyGuides: GuideMap = {
-  "asm-bits": guide({
+  "asm-bits": g("asm-bits", {
     thesis: "Assembly opera sobre padrões de bits com largura definida; binário, hexadecimal, complemento de dois e endianness permitem prever exatamente quais bytes a CPU lê.",
     context: [
       "A mesma sequência de bits pode representar inteiro signed, unsigned, float, endereço ou opcode. A instrução e o contexto dão significado; a memória por si só não guarda o tipo.",
@@ -30,7 +54,7 @@ movzx edx, byte [negative_one] ; FF -> 000000FF`, explanation: "movsx preserva o
     practice: { prompt: "Decodifique uma tabela de valores e bytes.", tasks: ["Converta cinco valores entre binário e hex.", "Mostre signed/unsigned em 8 e 32 bits.", "Grave qwords e anote o dump little endian."], evidence: "Tabela com largura, valor lógico, bytes em endereços crescentes e flags esperadas." }
   }),
 
-  "asm-registers": guide({
+  "asm-registers": g("asm-registers", {
     thesis: "Registradores são o estado de trabalho imediato da CPU; a ISA define nomes e efeitos, enquanto a ABI decide quais carregam argumentos, retornos e valores preservados.",
     context: [
       "x86-64 possui RAX, RBX, RCX, RDX, RSI, RDI, RSP, RBP, RIP e R8–R15. Subregistradores acessam partes: EAX, AX, AL; escrever EAX zera automaticamente a metade alta de RAX.",
@@ -38,11 +62,13 @@ movzx edx, byte [negative_one] ; FF -> 000000FF`, explanation: "movsx preserva o
     ],
     flow: ["instruction bytes at RIP", "decode", "read registers", "execute", "write registers", "advance/replace RIP"],
     topicNotes: {
-      "RAX–R15": "RAX–R15 têm 64 bits e papéis convencionais, não tipos permanentes. RAX costuma carregar retorno; R8–R15 só existem no modo 64-bit.",
+      "RAX–R15": "RAX costuma carregar retorno; RBX é frequentemente não volátil; RCX/RDX e R8/R9 participam da ABI Windows, enquanto RDI/RSI/RDX/RCX/R8/R9 participam da System V. RSP é stack, RBP pode ancorar frame e R10–R15 servem argumentos, temporários ou valores preservados conforme a ABI — papéis convencionais, nunca tipos permanentes.",
       RIP: "RIP seleciona o fluxo e suporta addressing relativo, essencial para código position-independent. call, ret, branch, exception e interrupt mudam seu curso.",
       RSP: "RSP referencia o topo da stack corrente. Calls, pushes, locals e alignment o movem; código deve restaurá-lo exatamente segundo a ABI.",
       RBP: "RBP pode ancorar o frame e simplificar unwind/debug, mas não é obrigatório. Se for callee-saved, qualquer função que o altere precisa preservá-lo.",
-      "x86 vs x86-64": "x86 usa registradores/endereços de 32 bits e ABIs frequentemente stack-based; x86-64 amplia espaço, registradores e argumentos em registers, com regras diferentes por SO."
+      "x86 vs x86-64": "x86 usa registradores/endereços de 32 bits e ABIs frequentemente stack-based; x86-64 amplia espaço, registradores e argumentos em registers, com regras diferentes por SO.",
+      subregisters: "EAX/AX/AL acessam partes de RAX; escrever EAX zera os 32 bits altos, enquanto AX/AL preservam o restante. AH e os high-byte registers têm restrições com encodings REX modernos.",
+      RFLAGS: "RFLAGS agrega status, control e system flags. Aritmética costuma atualizar ZF/CF/OF/SF/PF; outras instruções preservam ou deixam bits indefinidos, portanto um trace registra quem produziu cada condição."
     },
     code: { language: "asm", filename: "registers.asm", source: `mov rax, 0xFFFF000012345678
 mov eax, 7              ; RAX = 0000000000000007
@@ -56,7 +82,7 @@ mov r10, [rdx]          ; load 8 bytes from memory`, explanation: "Observe o efe
     practice: { prompt: "Trace um bloco no Assembly Visualizer.", tasks: ["Registre RAX–R15 antes/depois.", "Explique cada alteração de RIP/RSP.", "Repita em 32-bit e anote diferenças de ABI."], evidence: "Tabela por instrução com reads, writes, largura e estado resultante." }
   }),
 
-  "asm-flags": guide({
+  "asm-flags": g("asm-flags", {
     thesis: "Instruções transformam operandos e, muitas vezes, RFLAGS; branches apenas interpretam essas condições segundo relações signed ou unsigned.",
     context: [
       "mov transfere dados; lea calcula endereços sem acessar memória; add/sub/imul/idiv fazem aritmética; and/or/xor/not e shl/shr trabalham em bits. cmp é subtração sem guardar resultado; test é AND sem guardar resultado.",
@@ -68,7 +94,10 @@ mov r10, [rdx]          ; load 8 bytes from memory`, explanation: "Observe o efe
       "add / sub / imul / idiv": "add/sub atualizam flags; imul oferece formas signed e pode sinalizar truncamento; idiv usa dividendos implícitos e exige extensão correta antes da divisão.",
       "and / or / xor": "Operações lógicas implementam máscaras. xor reg,reg zera sem dependência do valor anterior; test reg,reg verifica zero/sinal sem alterar o register.",
       "jmp / jcc": "jmp sempre troca RIP; jcc consulta flags. je/jne testam igualdade, jg/jge/jl/jle são comparações signed após cmp.",
-      "ZF CF OF SF PF": "Flags pertencem ao resultado da última instrução que as definiu. Consulte documentação: algumas instruções preservam, limpam ou deixam flags indefinidas."
+      "ZF CF OF SF PF": "Flags pertencem ao resultado da última instrução que as definiu. Consulte documentação: algumas instruções preservam, limpam ou deixam flags indefinidas.",
+      "cmp / test": "cmp calcula uma subtração apenas para flags; test calcula AND apenas para flags. O jcc seguinte precisa interpretar signed/unsigned corretamente e não pode deixar outra instrução destruir a condição.",
+      "shifts and rotates": "shl/shr/sar deslocam bits com preenchimento distinto; rol/ror reintroduzem bits pela outra extremidade. Count, largura e flags definidas precisam vir da documentação, especialmente nos limites.",
+      loops: "Loops compilados normalmente formam header, body, update e back-edge por cmp/test+jcc. O invariante do source aparece como registers/stack que precisam progredir até a condição de saída."
     },
     code: { language: "asm", filename: "max-signed.asm", source: `; int max(int a, int b) — System V: edi, esi
 mov eax, esi
@@ -83,7 +112,7 @@ ret`, explanation: "Trocar jle por jbe mudaria para comparação unsigned. Os me
     practice: { prompt: "Implemente condições e loop apenas com instruções básicas.", tasks: ["Trace flags após cmp/test.", "Compare versões signed e unsigned.", "Explique mov, lea, push, pop, call, ret e nop no stepper."], evidence: "Casos de borda para 0, -1, INT_MIN/MAX com flags previstas e observadas." }
   }),
 
-  "asm-memory": guide({
+  "asm-memory": g("asm-memory", {
     thesis: "Todo acesso x86 calcula um endereço efetivo a partir de base, índice, escala e deslocamento; stack e heap diferem em gestão, não no mecanismo de load/store da CPU.",
     context: [
       "O formato geral [base + index*scale + displacement] expressa arrays, campos e tabelas. A instrução define quantos bytes são lidos/escritos; o endereço não carrega tamanho.",
@@ -114,7 +143,7 @@ ret`, explanation: "O primeiro operando acessa quatro bytes; lea apenas calcula 
     practice: { prompt: "Trace array, struct e stack frame.", tasks: ["Calcule dez effective addresses manualmente.", "Observe memória tocada por call/ret.", "Cause e corrija desalinhamento em função SIMD própria."], evidence: "Mapa de stack por offset e tabela fórmula → VA → bytes acessados." }
   }),
 
-  "asm-syntax": guide({
+  "asm-syntax": g("asm-syntax", {
     thesis: "Intel e AT&T descrevem a mesma semântica com notações diferentes; NASM, MASM e GAS também diferem em directives, objetos e integração, não na CPU final.",
     context: [
       "Intel normalmente escreve destino primeiro, usa brackets para memória e tamanho por keywords; AT&T escreve source primeiro, prefixa registers/immediates e usa suffix de largura. Disassemblers podem alternar a apresentação sem mudar bytes.",
@@ -143,7 +172,7 @@ addq $5, %rax
     practice: { prompt: "Monte a mesma função em NASM e GAS ou MASM.", tasks: ["Gere objetos do mesmo target.", "Compare symbols, relocations e bytes.", "Linke ambos separadamente a um harness C."], evidence: "Comandos de build reproduzíveis e disassembly comprovando equivalência." }
   }),
 
-  "asm-abi": guide({
+  "asm-abi": g("asm-abi", {
     thesis: "Calling convention é um protocolo binário: define onde vivem parâmetros e retorno, quem preserva registers, como a stack é alinhada e como unwind atravessa frames.",
     context: [
       "Windows x64 passa os quatro primeiros argumentos integer/pointer em RCX, RDX, R8 e R9 e reserva 32 bytes de shadow space. System V AMD64 usa RDI, RSI, RDX, RCX, R8 e R9 e permite uma red zone de 128 bytes em leaf functions.",
@@ -155,7 +184,9 @@ addq $5, %rax
       "System V AMD64": "RDI, RSI, RDX, RCX, R8, R9 carregam integer args; XMM0–7 floating. RDI/RSI são volatile e a red zone não deve ser usada por interrupt/kernel contexts.",
       "shadow space": "O caller Windows reserva 32 bytes antes de toda call, mesmo quando há menos de quatro argumentos. O callee pode usá-los como home slots.",
       "stack frame": "Frame organiza return address, saved registers, locals, spilled args e padding. Frame pointer é opcional, mas unwind precisa descrever alterações.",
-      "call / ret": "call empilha o endereço seguinte e muda RIP; ret lê o endereço do topo. Um mismatch de stack transforma dados em control flow inválido."
+      "call / ret": "call empilha o endereço seguinte e muda RIP; ret lê o endereço do topo. Um mismatch de stack transforma dados em control flow inválido.",
+      "caller and callee saved": "Caller salva registers voláteis que ainda precisa; callee restaura cada nonvolatile que altera. Os conjuntos diferem entre Windows x64 e System V, inclusive XMM e RDI/RSI.",
+      "stack alignment": "A ABI exige RSP alinhado em pontos definidos antes de calls. Return address, pushes e local storage mudam o módulo; calcule o ajuste em vez de copiar um prólogo de outra função."
     },
     code: { language: "asm", filename: "sum-abis.asm", source: `; Windows x64: int sum(int a, int b)
 mov eax, ecx
@@ -172,7 +203,7 @@ ret`, explanation: "A operação é idêntica, mas os registers de entrada mudam
     practice: { prompt: "Compare uma chamada de seis argumentos em Windows e Linux.", tasks: ["Desenhe registers e stack antes de call.", "Implemente callee ASM chamada por C++.", "Valide unwind e preserved registers."], evidence: "Harness automatizado e dois diagramas de frame com alignment calculado." }
   }),
 
-  "asm-compiler": guide({
+  "asm-compiler": g("asm-compiler", {
     thesis: "Compiler transforma semântica C/C++ em IR, seleciona instruções e registra machine code; otimização muda a forma sem mudar comportamento observável definido.",
     context: [
       "-O0 preserva estrutura para debugging e produz spills/prologues extras. -O1/-O2/-O3 ampliam analyses, inlining e vectorization; -Os prioriza tamanho. Output diferente não prova performance diferente.",
@@ -200,7 +231,7 @@ ret`, explanation: "A operação é idêntica, mas os registers de entrada mudam
     practice: { prompt: "Faça uma matriz compiler × optimization.", tasks: ["Compare GCC/Clang/MSVC quando disponíveis.", "Anote assembly e bytes de -O0…-O3/-Os.", "Explique diferenças com IR ou optimization remarks."], evidence: "Tabela de tamanho, instruções relevantes, tempo medido e hipótese confirmada/refutada." }
   }),
 
-  "asm-syscalls": guide({
+  "asm-syscalls": g("asm-syscalls", {
     thesis: "Uma syscall é uma transição controlada do user mode para um serviço do kernel; wrappers de API estabilizam contratos que seriam frágeis se a aplicação dependesse diretamente do mecanismo interno.",
     context: [
       "No Linux x86-64, syscall usa uma ABI específica para número, argumentos e retorno; libc adiciona conveniência, compatibilidade, cancellation e errno. read/write/open/close/mmap/munmap/fork/execve/socket são interfaces, não instruções comuns.",
@@ -228,7 +259,7 @@ js .error`, explanation: "O exemplo é específico de Linux x86-64. Em código p
     practice: { prompt: "Siga uma operação de arquivo pelas camadas.", tasks: ["Trace libc/Linux com strace.", "Trace Win32 conceitualmente sem IDs fixos.", "Compare status kernel e erro da API."], evidence: "Dois diagramas com registers/arguments, boundary e ponto de validação." }
   }),
 
-  "asm-simd": guide({
+  "asm-simd": g("asm-simd", {
     thesis: "SIMD executa a mesma operação sobre várias lanes; o ganho surge quando dados, alinhamento, branches e largura de trabalho alimentam as unidades vetoriais sem criar gargalo de memória.",
     context: [
       "SSE/SSE2 usam XMM de 128 bits; AVX/AVX2 introduzem VEX e YMM de 256 bits; AVX-512 amplia para ZMM, masks e recursos que variam por CPU. Dispatch deve verificar suporte de hardware e sistema operacional.",
@@ -255,7 +286,7 @@ js .error`, explanation: "O exemplo é específico de Linux x86-64. Em código p
     practice: { prompt: "Vetorize soma e dot product progressivamente.", tasks: ["Meça scalar, auto-vectorized e intrinsic.", "Teste aligned/unaligned e tails.", "Implemente runtime dispatch para baseline/AVX2."], evidence: "Disassembly, relatório do compiler e benchmark com tamanhos dentro/fora de cache." }
   }),
 
-  "asm-capstone": guide({
+  "asm-capstone": g("asm-capstone", {
     thesis: "Otimização e ferramentas binárias confiáveis nascem de um ciclo: medir, formular hipótese, construir um modelo pequeno, comparar com referência e preservar casos de regressão.",
     context: [
       "Microarquitetura implementa a ISA com caches, predictors, decoders, execution ports, reorder buffer e speculation. A ISA diz o resultado; performance counters e benchmarks revelam como uma CPU específica chegou lá.",

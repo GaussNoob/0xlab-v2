@@ -687,7 +687,8 @@ int main(void) {
 
 const exampleByTopic: Readonly<Record<string, RealWorldExample>> = {
   "c-pointers:pointers": dynamicVector,
-  "c-pointers:heap": dynamicVector,
+  "c-memory:stack vs heap": dynamicVector,
+  "c-memory:malloc calloc realloc free": dynamicVector,
   "mem-alloc:malloc": dynamicVector,
   "net-model:TCP": tcpEchoServer,
   "net-sockets:sockets": tcpEchoServer,

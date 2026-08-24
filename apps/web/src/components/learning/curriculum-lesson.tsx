@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { LessonPracticeWorkbench } from "@/components/learning/lesson-practice-workbench";
+import { LessonStudyNavigator, type LessonStudySection } from "@/components/learning/lesson-study-navigator";
 import { PointerStepLab } from "@/components/learning/pointer-step-lab";
 import type { CurriculumLessonRef } from "@/modules/learning/lesson-catalog";
 import { getAdjacentLessons } from "@/modules/learning/lesson-catalog";
@@ -49,15 +50,32 @@ export function CurriculumLesson({ lesson, guide }: CurriculumLessonProps) {
   const topicIndex = module.topics.indexOf(topic);
   const adjacent = getAdjacentLessons(lesson);
   const topicNote = guide.topicNotes[topic];
-  const isPointerLesson = track.id === "c" && module.id === "c-pointers" && topic === "pointers";
+  const isPointerLesson =
+    track.id === "c" &&
+    (module.id === "c-pointers" || module.id === "c-memory" || module.id === "c-arrays" || topic === "pointers");
   const depth = getTopicDepth(lesson, guide);
   const study = getLessonStudy(lesson, guide);
+  const outlineSections: readonly LessonStudySection[] = [
+    { id: "overview", label: "Visão geral" },
+    { id: "model", label: "Modelo mental" },
+    { id: "layers", label: "Camadas" },
+    { id: "dossier", label: "Dossiê técnico" },
+    { id: "flow", label: "Fluxo do evento" },
+    { id: "examples", label: "Exemplos" },
+    { id: "visualization", label: "Visualização" },
+    { id: "mechanics", label: "Mecanismos" },
+    { id: "contracts", label: "Erros e contratos" },
+    { id: "practice", label: "Workbench" },
+    ...(depth.example ? [{ id: "real-project", label: "Projeto real" }] : []),
+    { id: "review", label: "Revisão" },
+    { id: "summary", label: "Resumo" }
+  ];
 
   return (
     <div className="course-lesson-layout" data-tone={track.tone}>
       <article className="course-lesson-document">
         <nav className="breadcrumbs" aria-label="Breadcrumb">
-          <Link href="/learn">Learn</Link><ChevronRight size={11} />
+          <Link href="/learn">Aprender</Link><ChevronRight size={11} />
           <Link href={`/learn/${track.id}`}>{track.shortTitle}</Link><ChevronRight size={11} />
           <Link href={moduleHref(track, module)}>{module.title}</Link><ChevronRight size={11} />
           <strong>{module.index}.{topicIndex + 1}</strong>
@@ -75,6 +93,11 @@ export function CurriculumLesson({ lesson, guide }: CurriculumLessonProps) {
               <li><Check size={12} /> produzir evidência com código, trace e invariantes{depth.example ? ` no projeto “${depth.example.title}”` : " no experimento guiado"}.</li>
             </ul>
           </div>
+          <nav className="course-lesson-launchpad" aria-label="Atalhos da aula">
+            <a href="#model"><span>01 · COMPREENDER</span><strong>Forme o modelo mental</strong><small>conceito, contexto e invariantes</small></a>
+            <a href="#visualization"><span>02 · INSPECIONAR</span><strong>Veja o estado mudar</strong><small>representação e mecanismos</small></a>
+            <a href="#practice"><span>03 · PROVAR</span><strong>Execute no workbench</strong><small>hipótese, código e evidência</small></a>
+          </nav>
           <div className="lesson-prerequisites">
             <span>PRÉ-REQUISITOS</span>
             <div>{study.prerequisites.map((item) => item.href
@@ -178,7 +201,7 @@ export function CurriculumLesson({ lesson, guide }: CurriculumLessonProps) {
                       filename={example.code.filename}
                       lineExplanations={example.lineExplanations}
                       openIn={codeDestination(example.code.language, track.id)}
-                      actionLabel={example.code.language === "asm" || track.id === "security-research" || track.id === "game-security" ? "Open in Low-Level Lab" : "Open in Playground"}
+                      actionLabel={example.code.language === "asm" || track.id === "security-research" || track.id === "game-security" ? "Abrir no Lab de Baixo Nível" : "Abrir no Playground"}
                     />
                   ) : null}
                   <div className="example-observation-grid">
@@ -354,26 +377,13 @@ export function CurriculumLesson({ lesson, guide }: CurriculumLessonProps) {
         </nav>
       </article>
 
-      <aside className="course-lesson-outline">
-        <span>NESSA AULA</span>
-        <nav>
-          <a href="#overview">Visão geral</a>
-          <a href="#model">Modelo mental</a>
-          <a href="#layers">Essential → Low-Level</a>
-          <a href="#dossier">Dossiê técnico</a>
-          <a href="#flow">Siga o evento</a>
-          <a href="#examples">Exemplos</a>
-          <a href="#visualization">Visualização</a>
-          <a href="#mechanics">Internals / código gerado</a>
-          <a href="#contracts">Erros e diagnóstico</a>
-          <a href="#practice">Exercícios</a>
-          {depth.example ? <a href="#real-project">Projeto real</a> : null}
-          <a href="#review">Revisão</a>
-          <a href="#summary">Resumo e conexões</a>
-        </nav>
-        <div><small>TRILHA</small><strong>{track.shortTitle}</strong><small>MÓDULO</small><strong>{module.index} / {track.modules.length}</strong><small>AULA</small><strong>{topicIndex + 1} / {module.topics.length}</strong></div>
-        {module.lab ? <Link href={module.lab.href}>Abrir laboratório ↗</Link> : null}
-      </aside>
+      <LessonStudyNavigator
+        sections={outlineSections}
+        track={track.shortTitle}
+        modulePosition={`${module.index} / ${track.modules.length}`}
+        lessonPosition={`${topicIndex + 1} / ${module.topics.length}`}
+        lab={module.lab}
+      />
     </div>
   );
 }

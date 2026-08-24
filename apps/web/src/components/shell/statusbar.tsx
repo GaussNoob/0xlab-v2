@@ -17,21 +17,22 @@ export function Statusbar() {
     return () => controller.abort();
   }, []);
 
+  const runnerLabel = runnerState === "checking" ? "verificando" : runnerState;
+
   return (
     <footer className="statusbar">
       <div className="statusbar-group">
         <span className="status-item"><GitBranch size={10} /> local/main</span>
-        <span className="status-item"><ShieldCheck size={10} /> authorized labs</span>
+        <span className="status-item"><ShieldCheck size={10} /> labs locais</span>
       </div>
       <div className="statusbar-group">
         <span className="status-item"><Braces size={10} /> C17 / C++23</span>
         <span className="status-item"><Container size={10} /> sandbox</span>
         <span className="status-item">
           <span className="status-dot" data-state={runnerState === "online" ? "online" : "offline"} />
-          runner: {runnerState}
+          runner: {runnerLabel}
         </span>
       </div>
     </footer>
   );
 }
-

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { primaryNavigation, secondaryNavigation } from "./navigation";
 
 function isActive(pathname: string, href: string): boolean {
@@ -12,12 +13,27 @@ function isActive(pathname: string, href: string): boolean {
   return pathname.startsWith(baseHref);
 }
 
-export function ActivityRail() {
+interface ActivityRailProps {
+  readonly sidebarCollapsed: boolean;
+  readonly onToggleSidebar: () => void;
+}
+
+export function ActivityRail({ sidebarCollapsed, onToggleSidebar }: ActivityRailProps) {
   const pathname = usePathname();
 
   return (
     <nav className="activity-rail" aria-label="Ferramentas principais">
       <div className="activity-primary">
+        <button
+          className="activity-link activity-sidebar-toggle"
+          type="button"
+          onClick={onToggleSidebar}
+          title={sidebarCollapsed ? "Abrir navegação da trilha" : "Recolher navegação da trilha"}
+          aria-label={sidebarCollapsed ? "Abrir navegação da trilha" : "Recolher navegação da trilha"}
+          aria-expanded={!sidebarCollapsed}
+        >
+          {sidebarCollapsed ? <PanelLeftOpen aria-hidden="true" size={18} strokeWidth={1.6} /> : <PanelLeftClose aria-hidden="true" size={18} strokeWidth={1.6} />}
+        </button>
         {primaryNavigation.map(({ label, href, icon: Icon, shortcut }) => (
           <Link
             className="activity-link"
@@ -42,4 +58,3 @@ export function ActivityRail() {
     </nav>
   );
 }
-

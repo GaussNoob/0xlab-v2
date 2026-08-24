@@ -1,4 +1,9 @@
-import { guide, type GuideMap } from "./types";
+import { sresStudios } from "./sres-studios";
+import { guide, type GuideMap, type TopicStudio } from "./types";
+
+function sresTopicStudios(id: keyof typeof sresStudios): Readonly<Record<string, TopicStudio>> {
+  return sresStudios[id];
+}
 
 export const securityResearchGuides: GuideMap = {
   "sres-fundamentals": guide({
@@ -54,7 +59,8 @@ void bounded_copy(char *dst, size_t cap, const char *src) {
       prompt: "Mapeie a superfície de um CLI próprio que lê um arquivo e ecoa bytes.",
       tasks: ["Liste objetos de memória, FDs/HANDLEs e a origem de cada comprimento.", "Substitua uma cópia unbounded por uma bounded e prove com ASan.", "Abra o mesmo exemplo no Low-Level Lab e anote RSP antes/depois."],
       evidence: "Diagrama objeto→bound→fronteira, diff da correção e trace ASan do caso hostil controlado."
-    }
+    },
+    examplesByTopic: sresTopicStudios("sres-fundamentals")
   }),
 
   "sres-corruption": guide({
@@ -111,7 +117,8 @@ void secure(const char *input) {
       prompt: "Diagnostique o overflow de 8 bytes no Security Lab e publique a versão segura.",
       tasks: ["Preencha o visualizador até invadir saved RBP e descreva o efeito no modelo.", "Capture o relatório ASan ou o crash do sandbox.", "Implemente bounded_copy e um teste que a entrada longa não altera bytes fora do objeto."],
       evidence: "Screenshot do frame, stack trace, diff da correção e teste de regressão."
-    }
+    },
+    examplesByTopic: sresTopicStudios("sres-corruption")
   }),
 
   "sres-mitigations": guide({
@@ -322,6 +329,75 @@ if (file == INVALID_HANDLE_VALUE) return GetLastError();
     }
   }),
 
+  "sres-hooks": guide({
+    thesis: "Hooking em C no laboratório é o mesmo contrato da engenharia reversa: redirecionar uma função deste processo, registrar argumentos, chamar o original e restaurar. Function pointer, IAT, trampoline e detour descrevem superfícies; nenhum exercício aceita PID arbitrário.",
+    context: [
+      "O stand-in da IAT é um slot neste binário. Trampoline pedagógico guarda o ponteiro original. JMP rel32 e prólogo detour aparecem para o aluno reconhecer encoding no disassembly próprio — não para patchar .text de ntdll ou de um jogo da loja.",
+      "Abra o Hook Lab: Original → Hook → Logger → Original. Mini EDR pode alertar slot ≠ expected. A aula termina no restore e na telemetria, não num loader."
+    ],
+    flow: ["original fn", "hook logger", "call original", "restore", "telemetry", "detection"],
+    topicNotes: {
+      "function pointer hook": "typedef + ponteiro global. O wrapper loga e chama original_damage. É C puro, o mesmo padrão de lab_hook.cpp, visível sem Win32.",
+      "IAT redirection": "Tabela de um slot que o 'loader' do lab preenche. Redirecionar a IAT de outro PID com WriteProcessMemory está fora. Imports listam capacidade, não culpa.",
+      trampoline: "Salvar o original é o que permite chamá-lo depois do redirecionamento. Sem backup, restore é chute e o processo do lab fica quebrado.",
+      "detour prologue": "Detour exige instruções inteiras. O laboratório usa o wrapper por ponteiro para não memcpy .text. ABI (shadow space, volatiles) tem de ser a mesma.",
+      "restore original": "Baseline → hook → baseline. Sem o segundo run você não prova que o log veio do hook. O detector fictício compara o slot com o módulo esperado."
+    },
+    code: {
+      language: "c",
+      filename: "sres_lab_hook.c",
+      source: `#include <stdio.h>
+
+typedef int (*DamageFn)(int health, int amount);
+
+int original_damage(int health, int amount) {
+    return health - amount;
+}
+
+int hooked_damage(int health, int amount) {
+    printf("ApplyDamage %d %d\\n", health, amount);
+    return original_damage(health, amount);
+}
+
+static DamageFn apply_damage = original_damage;
+
+int main(void) {
+    DamageFn saved = apply_damage;
+    apply_damage = hooked_damage;
+    printf("%d\\n", apply_damage(10, 3));
+    apply_damage = saved;
+    printf("%d\\n", apply_damage(10, 3));
+    return 0;
+}`,
+      explanation: "Instala, observa, restaura. O mesmo fluxo no Hook Lab contra o Arena — nunca contra um anti-cheat comercial."
+    },
+    mechanics: [
+      { title: "Fixar o processo", detail: "Somente binário da plataforma ou filho da sandbox." },
+      { title: "Guardar o original", detail: "Ponteiro ou modelo de trampoline. Sem orig não há aula." },
+      { title: "Logar no processo", detail: "Argumentos e retorno; sem rede para fora da sandbox." },
+      { title: "Restaurar e detectar", detail: "A/B visível; regra do Mini EDR sobre o slot." }
+    ],
+    invariants: [
+      "Nenhum exercício pede injector ou PID livre.",
+      "O original permanece chamável após o hook.",
+      "Restore e telemetria fazem parte da evidência."
+    ],
+    pitfalls: [
+      { title: "Engolir a função", detail: "Stub que não chama o original quebra health/tick e esconde o que o AC deveria ver." },
+      { title: "Patch permanente", detail: "Sem restore some o baseline científico." }
+    ],
+    practice: {
+      prompt: "Ligue o hook de ApplyDamage no Hook Lab e feche o ciclo com restore.",
+      tasks: [
+        "Capture o log e o health depois da chamada hooked.",
+        "Restaure e mostre a mesma chamada sem log.",
+        "Escreva o evento de telemetria que o Mini EDR usaria."
+      ],
+      evidence: "Dois runs (hooked/restored), diagrama do fluxo e a nota de que o alvo é o processo do laboratório."
+    },
+    examplesByTopic: sresTopicStudios("sres-hooks")
+  }),
+
   "sres-linux": guide({
     thesis: "No Linux, a cadeia C → libc → syscall → kernel deixa evidência em /proc, maps, descritores e logs. Capabilities, seccomp e artefatos de cron/systemd são lidos como contenção e investigação.",
     context: [
@@ -469,7 +545,8 @@ int main(void) {
       prompt: "Resolva o crackme do Security Lab e depois leia o source.",
       tasks: ["Encontre a função de comparação no disassembly.", "Identifique a string/bytes esperados.", "Explique o branch SUCCESS/INCORRECT e confira o gabarito."],
       evidence: "Endereços relativos, bytes da constante e parágrafo método versus resultado."
-    }
+    },
+    examplesByTopic: sresTopicStudios("sres-reverse")
   }),
 
   "sres-malware": guide({

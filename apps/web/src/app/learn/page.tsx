@@ -16,7 +16,7 @@ import {
   Terminal
 } from "lucide-react";
 import Link from "next/link";
-import { curriculumTotals, curriculumTracks } from "@/modules/learning/curriculum";
+import { curriculumConceptPaths, curriculumTotals, curriculumTracks } from "@/modules/learning/curriculum";
 
 const iconByTrack: Readonly<Record<string, LucideIcon>> = {
   c: Braces,
@@ -35,25 +35,28 @@ const iconByTrack: Readonly<Record<string, LucideIcon>> = {
 };
 
 const learningChains = [
-  { title: "Uma função até a CPU", nodes: ["C++", "Compiler", "Assembly", "Machine code", "CPU", "Memory"], tone: "cyan" },
-  { title: "Uma janela até a tela", nodes: ["C++", "Win32 / SDL3", "Graphics API", "Driver", "GPU", "Monitor"], tone: "violet" },
-  { title: "Um arquivo até o hardware", nodes: ["CreateFile", "Win32", "Native API", "Kernel", "Driver", "Storage"], tone: "amber" },
-  { title: "Uma vulnerabilidade até a defesa", nodes: ["C bug", "Memory", "Sanitizer", "Patch", "Mitigation", "Detection"], tone: "rose" },
-  { title: "Um cheat até a proteção", nodes: ["Game state", "Memory", "Research tool", "Detection", "Server", "Harden"], tone: "amber" }
+  { title: "Uma função até a CPU", nodes: ["C / C++", "Compiler", "Assembly", "Machine code", "PE / ELF", "mapped pages", "CPU"], tone: "cyan" },
+  { title: "Um ponteiro até a RAM", nodes: ["C pointer", "virtual address", "TLB", "page tables", "physical frame", "cache", "RAM"], tone: "violet" },
+  { title: "Uma API até o hardware", nodes: ["Application", "Win32 / POSIX", "runtime", "syscall boundary", "kernel", "driver", "hardware"], tone: "amber" },
+  { title: "Um import até um finding", nodes: ["PE import", "IAT", "loader", "function call", "hook artifact", "correlation", "finding"], tone: "rose" },
+  { title: "Um binário desconhecido até o relatório", nodes: ["Triage", "PE / ELF", "strings / imports", "disassembly", "debugging", "behavior", "hypothesis", "report"], tone: "rose" }
 ] as const;
 
-export const metadata = { title: "Learn" };
+const moduleLabels: ReadonlyMap<string, string> = new Map(
+  curriculumTracks.flatMap((track) => track.modules.map((module) => [`${track.id}/${module.id}`, `${track.shortTitle} · ${module.title}`] as const))
+);
+
+export const metadata = { title: "Aprender" };
 
 export default function LearnPage() {
   return (
     <div className="catalog-page curriculum-page">
       <header className="catalog-header curriculum-hero">
         <div>
-          <span className="eyebrow">Computer engineering curriculum / 2026.08</span>
           <h1>Do source ao silício.<br />Sem caixas-pretas.</h1>
           <p>Uma base única para C, C++, Assembly, sistemas, Windows, Linux, redes, gráficos, engenharia reversa, cibersegurança, research de malware sintético e game security. Cada trilha volta a conectar linguagem, memória, sistema operacional, driver e hardware.</p>
           <div className="curriculum-hero-actions">
-            <Link className="button-primary" href="/learn/assembly">Começar por Assembly <ArrowRight size={13} /></Link>
+            <Link className="button-primary" href="/learn/systems/sys-cpu">Começar pela arquitetura <ArrowRight size={13} /></Link>
             <Link className="button-secondary" href="/labs">Explorar laboratórios <FlaskConical size={13} /></Link>
           </div>
         </div>
@@ -66,7 +69,7 @@ export default function LearnPage() {
       </header>
 
       <section className="curriculum-section">
-        <header className="section-bar"><span>Knowledge map</span><span>{curriculumTracks.length} domains · one connected machine model</span></header>
+        <header className="section-bar"><span>Mapa de conhecimento</span><span>{curriculumTracks.length} domínios · um modelo de máquina</span></header>
         <div className="curriculum-domain-list">
           {curriculumTracks.map((track, index) => {
             const Icon = iconByTrack[track.id] ?? Cpu;
@@ -78,7 +81,7 @@ export default function LearnPage() {
                   <strong>{track.title}</strong>
                   <span>{track.modules.slice(0, 3).map((module) => module.title).join(" · ")}</span>
                 </div>
-                <div className="curriculum-domain-metrics"><span>{track.modules.length} modules</span><span>{track.modules.reduce((count, module) => count + module.topics.length, 0)} lessons</span><span>{track.labs} labs</span></div>
+                <div className="curriculum-domain-metrics"><span>{track.modules.length} módulos</span><span>{track.modules.reduce((count, module) => count + module.topics.length, 0)} aulas</span><span>{track.labs} labs</span></div>
                 <span className="track-level">{track.level}</span>
                 <ArrowRight size={14} />
               </Link>
@@ -87,9 +90,28 @@ export default function LearnPage() {
         </div>
       </section>
 
+      <section className="curriculum-concept-matrix">
+        <header className="curriculum-titlebar">
+          <div><span className="eyebrow">Matriz de dependências</span><h2>Introduza. Aprofunde. Use. Investigue.</h2></div>
+          <p>Cada conceito importante reaparece com uma função nova; os links apontam para módulos, não para glossários isolados.</p>
+        </header>
+        <div className="concept-matrix-grid">
+          {curriculumConceptPaths.map((path) => (
+            <article key={path.id}>
+              <header><strong>{path.concept}</strong><Link href={path.lab.href}>{path.lab.label}<ArrowRight size={10} /></Link></header>
+              {([
+                ["Introduzido", path.introducedIn],
+                ["Aprofundado", path.deepenedIn],
+                ["Usado", path.usedIn]
+              ] as const).map(([stage, refs]) => <div key={stage}><span>{stage}</span><p>{refs.map((ref) => <Link href={`/learn/${ref}`} key={ref}>{moduleLabels.get(ref) ?? ref}</Link>)}</p></div>)}
+            </article>
+          ))}
+        </div>
+      </section>
+
       <section className="learning-chains">
         <header className="curriculum-titlebar">
-          <div><span className="eyebrow">Concept bridges</span><h2>Aprenda seguindo o fluxo real.</h2></div>
+          <div><span className="eyebrow">Pontes entre conceitos</span><h2>Aprenda seguindo o fluxo real.</h2></div>
           <p>O ponto de chegada de uma trilha é o ponto de partida da próxima.</p>
         </header>
         <div className="learning-chain-grid">

@@ -2,6 +2,7 @@
 
 import * as THREE from "three";
 import { useEffect, useRef } from "react";
+import { createVisibilityAwareAnimationLoop } from "@/lib/visibility-aware-raf";
 import { malwareTimeline } from "./security-lab-model";
 
 type SandboxEvent = (typeof malwareTimeline)[number];
@@ -251,8 +252,6 @@ export function SecuritySandboxScene({ event, encrypted, exfil }: SecuritySandbo
 
     const clock = new THREE.Clock();
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let animationFrame = 0;
-
     function render(): void {
       const state = stateRef.current;
       const elapsed = clock.getElapsedTime();
@@ -284,13 +283,12 @@ export function SecuritySandboxScene({ event, encrypted, exfil }: SecuritySandbo
       camera.position.y = 4.6;
       camera.lookAt(0, 1.1, 0);
       renderer.render(scene, camera);
-      animationFrame = window.requestAnimationFrame(render);
     }
 
-    render();
+    const stopAnimation = createVisibilityAwareAnimationLoop(sceneHost, render);
 
     return () => {
-      window.cancelAnimationFrame(animationFrame);
+      stopAnimation();
       resizeObserver.disconnect();
       sceneCanvas.removeEventListener("pointerdown", onPointerDown);
       sceneCanvas.removeEventListener("pointermove", onPointerMove);

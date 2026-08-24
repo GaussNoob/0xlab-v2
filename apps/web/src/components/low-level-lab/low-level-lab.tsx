@@ -50,12 +50,14 @@ import {
   X,
   Zap
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { CpuScene } from "./cpu-scene";
+import { VisualizationBoot } from "@/components/ui/lab-system";
 import { LabEditor } from "./lab-editor";
 import {
   AssemblyPane,
   extractAssemblyRows,
+  InferredCPane,
   InspectorOrigin,
   MemoryInspector,
   PanelFrame,
@@ -64,6 +66,7 @@ import {
   Visualizer2D,
   type AssemblyRow
 } from "./lab-panels";
+import { inferAssemblyToC } from "./assembly-to-c";
 import { createBlankFile, instantiatePreset, LAB_PRESETS } from "./presets";
 import { analyzeSourceVisualModel } from "./source-model";
 import {
@@ -94,16 +97,22 @@ import type {
   VisualizerKind
 } from "./types";
 
+const CpuScene = dynamic(() => import("./cpu-scene").then((module) => module.CpuScene), {
+  ssr: false,
+  loading: () => <VisualizationBoot label="Carregando o modelo da CPU" />
+});
+
 type BottomTab = "terminal" | "compiler" | "debugger" | "analysis" | "timeline" | "hex" | "memory-map";
 type ExplorerTab = "workspace" | "presets" | "experiments";
+type ConversionDirection = "c-to-asm" | "asm-to-c";
 
 const DEFAULT_FILES: readonly LabFile[] = LAB_PRESETS[0]!.files.map((file, index) => ({ ...file, id: `initial-${index}` }));
 const REGISTER_ORDER: readonly RegisterName[] = ["RAX", "RBX", "RCX", "RDX", "RSI", "RDI", "RSP", "RBP", "R8", "R9", "R10", "R11", "R12", "R13", "R14", "R15"];
 const OPTIMIZATIONS = ["-O0", "-O1", "-O2", "-O3", "-Os", "-Og"] as const;
 const EXTRA_FLAGS = ["-Wall", "-Wextra", "-Wpedantic", "-Wconversion", "-Wshadow", "-g", "-fno-omit-frame-pointer", "-fsanitize=address", "-fsanitize=undefined"] as const;
 const PANEL_LABELS: Readonly<Record<string, string>> = {
-  source: "Source Editor", assembly: "Assembly", visualizer: "Visualizer",
-  registers: "Registers", memory: "Memory", stack: "Stack"
+  source: "Editor de código", assembly: "Assembly", visualizer: "Visualizador",
+  registers: "Registradores", memory: "Memória", stack: "Stack"
 };
 
 function compilerFor(language: LabLanguage, compiler: "GCC" | "Clang"): "gcc" | "g++" | "clang" | "clang++" {
@@ -139,7 +148,7 @@ interface OriginChipProps {
 }
 
 function OriginChip({ real, children }: OriginChipProps) {
-  return <span className="ll-data-origin" data-real={real}><CircleDot size={8} />{children ?? (real ? "REAL EXECUTION DATA" : "EDUCATIONAL SIMULATION")}</span>;
+  return <span className="ll-data-origin" data-real={real}><CircleDot size={8} />{children ?? (real ? "ARTEFATO REAL" : "SIMULAÇÃO EDUCACIONAL")}</span>;
 }
 
 export function LowLevelLab() {
@@ -188,7 +197,9 @@ export function LowLevelLab() {
 
   const activeFile = files.find((file) => file.id === activeFileId) ?? files[0]!;
   const activeLanguage = activeFile?.language ?? "c";
+  const conversionDirection: ConversionDirection = activeLanguage === "asm" ? "asm-to-c" : "c-to-asm";
   const parsedProgram = useMemo(() => parseAssembly(activeLanguage === "asm" ? activeFile.content : ""), [activeFile.content, activeLanguage]);
+  const inferredCResult = useMemo(() => inferAssemblyToC(activeLanguage === "asm" ? activeFile.content : ""), [activeFile.content, activeLanguage]);
   const cTrace = useMemo(() => activeLanguage === "asm" ? [] : inferCTrace(activeFile.content), [activeFile.content, activeLanguage]);
   const visualModel = useMemo(() => analyzeSourceVisualModel(activeFile.content, activeLanguage), [activeFile.content, activeLanguage]);
   const currentSnapshot = simSnapshots[simCursor] ?? simSnapshots[0]!;
@@ -317,6 +328,53 @@ export function LowLevelLab() {
 
   function updateActiveFile(content: string) {
     setFiles((current) => current.map((file) => file.id === activeFile.id ? { ...file, content } : file));
+    setSourceRevision((revision) => revision + 1);
+  }
+
+  function selectConversionDirection(direction: ConversionDirection) {
+    if (direction === conversionDirection) return;
+    const target = direction === "asm-to-c"
+      ? files.find((file) => file.language === "asm")
+      : files.find((file) => file.language === "c") ?? files.find((file) => file.language === "cpp");
+
+    if (target) {
+      setActiveFileId(target.id);
+    } else {
+      const created = createBlankFile(direction === "asm-to-c" ? "asm" : "c", files.length + 1);
+      setFiles((current) => [...current, created]);
+      setActiveFileId(created.id);
+      setSourceRevision((revision) => revision + 1);
+    }
+    if (direction === "asm-to-c") setMode("simulation");
+    setLatestJob(null);
+    setBuiltRevision(-1);
+    setRequestError(null);
+    setAssemblySelectedLine(undefined);
+  }
+
+  function createEditableInference() {
+    if (activeLanguage !== "asm" || !inferredCResult.totalInstructions) return;
+    const baseName = activeFile.name.replace(/\.[^.]+$/, "") || "assembly";
+    const occupiedNames = new Set(files.map((file) => file.name.toLowerCase()));
+    let candidate = `${baseName}.inferred.c`;
+    let suffix = 2;
+    while (occupiedNames.has(candidate.toLowerCase())) {
+      candidate = `${baseName}.inferred-${suffix}.c`;
+      suffix += 1;
+    }
+    const created: LabFile = {
+      id: `inferred-${Date.now()}`,
+      name: candidate,
+      language: "c",
+      content: inferredCResult.code
+    };
+    setFiles((current) => [...current, created]);
+    setActiveFileId(created.id);
+    setMode("simulation");
+    setLatestJob(null);
+    setBuiltRevision(-1);
+    setRequestError(null);
+    setAssemblySelectedLine(undefined);
     setSourceRevision((revision) => revision + 1);
   }
 
@@ -660,7 +718,7 @@ export function LowLevelLab() {
 
   const panelContent: Record<PanelId, ReactNode> = {
     source: (
-      <PanelFrame id="source" title="Code Editor" meta={`${activeFile.name} · ${languageLabel(activeLanguage)}`} icon={<Code2 size={12} />} maximized={maximizedPanel === "source"} onMaximize={() => setMaximizedPanel((current) => current === "source" ? null : "source")} onHide={() => togglePanel("source")} onDragStart={setDraggedPanel} onDrop={dropPanel} badge={<span className="ll-editor-scale"><button type="button" aria-label="Diminuir fonte" onClick={() => changeFontSize(-1)}><Minus size={8} /></button>{fontSize}px<button type="button" aria-label="Aumentar fonte" onClick={() => changeFontSize(1)}><Plus size={8} /></button></span>}>
+      <PanelFrame id="source" title="Editor de código" meta={`${activeLanguage === "asm" ? "Entrada Assembly" : "Entrada C / C++"} · ${activeFile.name} · ${languageLabel(activeLanguage)}`} icon={<Code2 size={12} />} maximized={maximizedPanel === "source"} onMaximize={() => setMaximizedPanel((current) => current === "source" ? null : "source")} onHide={() => togglePanel("source")} onDragStart={setDraggedPanel} onDrop={dropPanel} badge={<span className="ll-editor-scale"><button type="button" aria-label="Diminuir fonte" onClick={() => changeFontSize(-1)}><Minus size={8} /></button>{fontSize}px<button type="button" aria-label="Aumentar fonte" onClick={() => changeFontSize(1)}><Plus size={8} /></button></span>}>
         <div className="ll-file-tabs">
           {files.map((file) => <button type="button" key={file.id} data-active={file.id === activeFile.id} onClick={() => setActiveFileId(file.id)}><span className={`ll-file-dot ${file.language}`} />{file.name}{breakpoints[file.id]?.length ? <i>{breakpoints[file.id]!.length}</i> : null}</button>)}
           <button type="button" aria-label="Novo arquivo" onClick={addFile}><Plus size={10} /></button>
@@ -670,13 +728,17 @@ export function LowLevelLab() {
         </div>
       </PanelFrame>
     ),
-    assembly: (
-      <PanelFrame id="assembly" title="Assembly / Machine Code" meta={hasRealArtifact ? `${compiler} ${optimization} · objdump` : activeLanguage === "asm" ? `${assembler} · ${syntax}` : "live source preview"} icon={<Binary size={12} />} maximized={maximizedPanel === "assembly"} onMaximize={() => setMaximizedPanel((current) => current === "assembly" ? null : "assembly")} onHide={() => togglePanel("assembly")} onDragStart={setDraggedPanel} onDrop={dropPanel} badge={<OriginChip real={hasRealArtifact}>{hasRealArtifact ? "REAL ARTIFACT" : activeLanguage === "asm" ? "SIM SOURCE" : "SOURCE PREVIEW"}</OriginChip>}>
-        <AssemblyPane rows={assemblyRows} hasRealArtifact={hasRealArtifact} previewKind={activeLanguage === "asm" ? "assembly" : "source"} activeSourceLine={highlightedSourceLine} currentSimulationSource={activeLanguage === "asm" ? currentEvent?.instruction.source : undefined} onSelectSourceLine={setAssemblySelectedLine} />
+    assembly: activeLanguage === "asm" ? (
+      <PanelFrame id="assembly" title="C inferido / pseudocódigo" meta="decompiler educacional · System V x86-64" icon={<Braces size={12} />} maximized={maximizedPanel === "assembly"} onMaximize={() => setMaximizedPanel((current) => current === "assembly" ? null : "assembly")} onHide={() => togglePanel("assembly")} onDragStart={setDraggedPanel} onDrop={dropPanel} badge={<OriginChip real={false}>INFERÊNCIA · NÃO ORIGINAL</OriginChip>}>
+        <InferredCPane result={inferredCResult} activeAssemblyLine={highlightedSourceLine} onSelectAssemblyLine={setAssemblySelectedLine} onCreateEditableFile={createEditableInference} />
+      </PanelFrame>
+    ) : (
+      <PanelFrame id="assembly" title="Assembly / código de máquina" meta={hasRealArtifact ? `${compiler} ${optimization} · objdump` : "prévia derivada do source"} icon={<Binary size={12} />} maximized={maximizedPanel === "assembly"} onMaximize={() => setMaximizedPanel((current) => current === "assembly" ? null : "assembly")} onHide={() => togglePanel("assembly")} onDragStart={setDraggedPanel} onDrop={dropPanel} badge={<OriginChip real={hasRealArtifact}>{hasRealArtifact ? "ARTEFATO REAL" : "PRÉVIA DO SOURCE"}</OriginChip>}>
+        <AssemblyPane rows={assemblyRows} hasRealArtifact={hasRealArtifact} previewKind="source" activeSourceLine={highlightedSourceLine} onSelectSourceLine={setAssemblySelectedLine} />
       </PanelFrame>
     ),
     visualizer: (
-      <PanelFrame id="visualizer" title="State Visualizer" meta={`${visualizerKind.toUpperCase()} · ${visualDimension.toUpperCase()}`} icon={<Cpu size={12} />} maximized={maximizedPanel === "visualizer"} onMaximize={() => setMaximizedPanel((current) => current === "visualizer" ? null : "visualizer")} onHide={() => togglePanel("visualizer")} onDragStart={setDraggedPanel} onDrop={dropPanel} badge={<OriginChip real={false} />}>
+      <PanelFrame id="visualizer" title="Visualizador de estado" meta={`${visualizerKind.toUpperCase()} · ${visualDimension.toUpperCase()}`} icon={<Cpu size={12} />} maximized={maximizedPanel === "visualizer"} onMaximize={() => setMaximizedPanel((current) => current === "visualizer" ? null : "visualizer")} onHide={() => togglePanel("visualizer")} onDragStart={setDraggedPanel} onDrop={dropPanel} badge={<OriginChip real={false} />}>
         <div className="ll-visualizer-toolbar">
           <div>{([ ["cpu", Cpu], ["stack", Layers3], ["heap", Box], ["pointers", Network], ["memory", MemoryStick], ["cfg", GitBranch] ] as const).map(([kind, Icon]) => <button type="button" key={kind} aria-label={`Visualizar ${kind}`} data-active={visualizerKind === kind} onClick={() => setVisualizerKind(kind)}><Icon size={11} /></button>)}</div>
           <span />
@@ -702,56 +764,56 @@ export function LowLevelLab() {
       <header className="ll-toolbar">
         <div className="ll-lab-title"><span className="ll-lab-mark"><Cpu size={13} /></span><div><strong>LOW-LEVEL LAB</strong><small>{activeExperimentName}</small></div></div>
         <div className="ll-toolbar-divider" />
-        <label className="ll-select"><span>COMPILER</span><select value={compiler} onChange={(event) => setCompiler(event.target.value as "GCC" | "Clang")}><option>GCC</option><option>Clang</option></select><ChevronDown size={9} /></label>
+        <label className="ll-select"><span>COMPILADOR</span><select value={compiler} onChange={(event) => setCompiler(event.target.value as "GCC" | "Clang")}><option>GCC</option><option>Clang</option></select><ChevronDown size={9} /></label>
         <label className="ll-select"><span>OPT</span><select value={optimization} onChange={(event) => setOptimization(event.target.value)}>{OPTIMIZATIONS.map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={9} /></label>
-        <label className="ll-select"><span>ARCH</span><select value={architecture} onChange={(event) => setArchitecture(event.target.value as Architecture)}><option>x86-64</option><option value="x86" disabled>x86 · adapter pending</option></select><ChevronDown size={9} /></label>
-        <button className="ll-toolbar-button" type="button" data-active={showBuildMenu} onClick={() => { setShowBuildMenu((value) => !value); setShowLayoutMenu(false); }}><Settings2 size={11} /><span>Build flags</span><b>{extraFlags.length}</b></button>
-        <div className="ll-mode-switch" aria-label="Modo de execução"><button type="button" data-active={mode === "simulation"} onClick={() => setMode("simulation")}><Cpu size={10} />CPU Simulation</button><button type="button" data-active={mode === "native"} onClick={() => setMode("native")}><ShieldCheck size={10} />Native Sandbox</button></div>
+        <label className="ll-select"><span>ARQUITETURA</span><select value={architecture} onChange={(event) => setArchitecture(event.target.value as Architecture)}><option>x86-64</option><option value="x86" disabled>x86 · adaptador pendente</option></select><ChevronDown size={9} /></label>
+        <button className="ll-toolbar-button" type="button" data-active={showBuildMenu} onClick={() => { setShowBuildMenu((value) => !value); setShowLayoutMenu(false); }}><Settings2 size={11} /><span>Flags de build</span><b>{extraFlags.length}</b></button>
+        <div className="ll-mode-switch" aria-label="Modo de execução"><button type="button" data-active={mode === "simulation"} onClick={() => setMode("simulation")}><Cpu size={10} />Simulação de CPU</button><button type="button" data-active={mode === "native"} onClick={() => setMode("native")}><ShieldCheck size={10} />Sandbox nativo</button></div>
         <span className="ll-toolbar-spacer" />
         <button className="ll-icon-action" type="button" title="Criar snapshot" onClick={createManualSnapshot}><Camera size={12} /></button>
         <button className="ll-icon-action" type="button" title="Salvar experimento" onClick={saveExperiment}><Save size={12} /></button>
-        <button className="ll-icon-action" type="button" title="Fork experiment" onClick={forkExperiment}><Copy size={12} /></button>
+        <button className="ll-icon-action" type="button" title="Duplicar experimento" onClick={forkExperiment}><Copy size={12} /></button>
         <button className="ll-toolbar-button" type="button" data-active={showLayoutMenu} onClick={() => { setShowLayoutMenu((value) => !value); setShowBuildMenu(false); }}><LayoutDashboard size={11} /><span>Layout</span></button>
-        {isRunning ? <button className="ll-stop-button" type="button" onClick={stopRun}><X size={11} />Stop</button> : mode === "native" ? <button className="ll-run-button" type="button" onClick={runNative}><Play size={10} fill="currentColor" />Build &amp; Run <kbd>⌃↵</kbd></button> : <button className="ll-run-button" type="button" onClick={() => setIsPlaying((value) => !value)}><Play size={10} fill="currentColor" />{isPlaying ? "Running…" : "Run trace"}<kbd>F5</kbd></button>}
+        {isRunning ? <button className="ll-stop-button" type="button" onClick={stopRun}><X size={11} />Parar</button> : mode === "native" ? <button className="ll-run-button" type="button" onClick={runNative}><Play size={10} fill="currentColor" />Compilar e executar <kbd>⌃↵</kbd></button> : <button className="ll-run-button" type="button" onClick={() => setIsPlaying((value) => !value)}><Play size={10} fill="currentColor" />{isPlaying ? "Executando…" : "Executar trace"}<kbd>F5</kbd></button>}
 
-        {showBuildMenu ? <div className="ll-popover ll-build-popover"><header><Settings2 size={12} /><strong>BUILD CONFIGURATION</strong><button type="button" onClick={() => setShowBuildMenu(false)}><X size={10} /></button></header><p>Flags são validadas por allowlist antes de chegar ao runner.</p><div>{EXTRA_FLAGS.map((flag) => <button type="button" key={flag} data-active={extraFlags.includes(flag)} onClick={() => setExtraFlags((current) => current.includes(flag) ? current.filter((item) => item !== flag) : [...current, flag])}><span>{extraFlags.includes(flag) ? <Check size={9} /> : null}</span><code>{flag}</code></button>)}</div><footer><ShieldCheck size={10} /><span>network off · 256 MiB · 0.5 CPU · 64 PIDs · timeout</span></footer></div> : null}
-        {showLayoutMenu ? <div className="ll-popover ll-layout-popover"><header><Columns3 size={12} /><strong>WORKSPACE PANELS</strong><button type="button" onClick={() => setShowLayoutMenu(false)}><X size={10} /></button></header>{Object.entries(PANEL_LABELS).map(([id, label]) => <button type="button" key={id} data-active={!hiddenPanels.includes(id)} onClick={() => togglePanel(id)}><span>{!hiddenPanels.includes(id) ? <Check size={9} /> : null}</span><strong>{label}</strong><small>{id === "source" || id === "assembly" || id === "visualizer" ? "drag + resize" : "dock"}</small></button>)}<footer><button type="button" onClick={() => { setPanelOrder(["source", "assembly", "visualizer"]); setHiddenPanels([]); setPanelSizes({ source: 1.28, assembly: 0.96, visualizer: 0.9 }); setMaximizedPanel(null); }}>Restore default layout</button></footer></div> : null}
+        {showBuildMenu ? <div className="ll-popover ll-build-popover"><header><Settings2 size={12} /><strong>CONFIGURAÇÃO DO BUILD</strong><button type="button" onClick={() => setShowBuildMenu(false)}><X size={10} /></button></header><p>Flags são validadas por allowlist antes de chegar ao runner.</p><div>{EXTRA_FLAGS.map((flag) => <button type="button" key={flag} data-active={extraFlags.includes(flag)} onClick={() => setExtraFlags((current) => current.includes(flag) ? current.filter((item) => item !== flag) : [...current, flag])}><span>{extraFlags.includes(flag) ? <Check size={9} /> : null}</span><code>{flag}</code></button>)}</div><footer><ShieldCheck size={10} /><span>sem rede · 256 MiB · 0,5 CPU · 64 PIDs · timeout</span></footer></div> : null}
+        {showLayoutMenu ? <div className="ll-popover ll-layout-popover"><header><Columns3 size={12} /><strong>PAINÉIS DO WORKSPACE</strong><button type="button" onClick={() => setShowLayoutMenu(false)}><X size={10} /></button></header>{Object.entries(PANEL_LABELS).map(([id, label]) => <button type="button" key={id} data-active={!hiddenPanels.includes(id)} onClick={() => togglePanel(id)}><span>{!hiddenPanels.includes(id) ? <Check size={9} /> : null}</span><strong>{label}</strong><small>{id === "source" || id === "assembly" || id === "visualizer" ? "arrastar + redimensionar" : "dock"}</small></button>)}<footer><button type="button" onClick={() => { setPanelOrder(["source", "assembly", "visualizer"]); setHiddenPanels([]); setPanelSizes({ source: 1.28, assembly: 0.96, visualizer: 0.9 }); setMaximizedPanel(null); }}>Restaurar layout padrão</button></footer></div> : null}
       </header>
 
       <div className="ll-context-strip">
-        <div><OriginChip real={mode === "native" && Boolean(latestJob?.result)}>{mode === "native" ? latestJob?.result ? "REAL SANDBOX RESULT" : "NATIVE MODE · AWAITING RUN" : "EDUCATIONAL SIMULATION"}</OriginChip><span className="ll-context-separator" /><code>{activeLanguage === "asm" ? `${assembler} · ${syntax.toUpperCase()}` : `${compiler} ${optimization} · Linux ${architecture}`}</code><span className="ll-context-separator" /><span>{mode === "native" ? "No register/memory telemetry" : "Deterministic · not cycle accurate"}</span></div>
-        <div className="ll-transport"><button type="button" onClick={resetSimulation} disabled={!simulationActive}><RotateCcw size={10} />Reset <kbd>F6</kbd></button><button type="button" onClick={stepBack} disabled={!simulationActive || currentStep <= 0}><SkipBack size={10} />Back</button><button type="button" onClick={stepOnce} disabled={!simulationActive}><StepForward size={10} />Step <kbd>F7</kbd></button><button type="button" onClick={() => setIsPlaying((value) => !value)} disabled={!simulationActive}>{isPlaying ? <Pause size={10} /> : <Play size={10} />}Continue</button><strong>{simulationActive ? `STEP ${String(currentStep).padStart(3, "0")} / ${String(totalSteps).padStart(3, "0")}` : latestJob?.status?.toUpperCase() ?? "READY"}</strong></div>
+        <div><div className="ll-conversion-switch" role="group" aria-label="Sentido da conversão"><button type="button" aria-pressed={conversionDirection === "c-to-asm"} data-active={conversionDirection === "c-to-asm"} onClick={() => selectConversionDirection("c-to-asm")}><Braces size={9} />C/C++<ChevronRight size={8} /><Binary size={9} />ASM</button><button type="button" aria-pressed={conversionDirection === "asm-to-c"} data-active={conversionDirection === "asm-to-c"} onClick={() => selectConversionDirection("asm-to-c")}><Binary size={9} />ASM<ChevronRight size={8} /><Braces size={9} />C inferido</button></div><span className="ll-context-separator" /><OriginChip real={mode === "native" && Boolean(latestJob?.result)}>{mode === "native" ? latestJob?.result ? "ARTEFATO REAL" : "MODO NATIVO · AGUARDANDO EXECUÇÃO" : conversionDirection === "asm-to-c" ? "MODELO DE DECOMPILAÇÃO" : "SIMULAÇÃO EDUCACIONAL"}</OriginChip><span className="ll-context-separator" /><code>{activeLanguage === "asm" ? `${assembler} · ${syntax.toUpperCase()}` : `${compiler} ${optimization} · Linux ${architecture}`}</code><span className="ll-context-separator" /><span>{conversionDirection === "asm-to-c" ? "C reconstruído · nunca source original" : mode === "native" ? "Sem telemetria de registradores/memória" : "Determinístico · sem precisão de ciclos"}</span></div>
+        <div className="ll-transport"><button type="button" onClick={resetSimulation} disabled={!simulationActive}><RotateCcw size={10} />Reiniciar <kbd>F6</kbd></button><button type="button" onClick={stepBack} disabled={!simulationActive || currentStep <= 0}><SkipBack size={10} />Voltar</button><button type="button" onClick={stepOnce} disabled={!simulationActive}><StepForward size={10} />Avançar <kbd>F7</kbd></button><button type="button" onClick={() => setIsPlaying((value) => !value)} disabled={!simulationActive}>{isPlaying ? <Pause size={10} /> : <Play size={10} />}Continuar</button><strong>{simulationActive ? `ETAPA ${String(currentStep).padStart(3, "0")} / ${String(totalSteps).padStart(3, "0")}` : latestJob?.status?.toUpperCase() ?? "PRONTO"}</strong></div>
       </div>
 
       <div className="ll-body">
         <aside className="ll-explorer">
-          <div className="ll-explorer-tabs"><button type="button" title="Workspace" data-active={explorerTab === "workspace"} onClick={() => setExplorerTab("workspace")}><FolderOpen size={12} /></button><button type="button" title="Presets" data-active={explorerTab === "presets"} onClick={() => setExplorerTab("presets")}><Zap size={12} /></button><button type="button" title="Experiments" data-active={explorerTab === "experiments"} onClick={() => setExplorerTab("experiments")}><History size={12} /></button></div>
+          <div className="ll-explorer-tabs"><button type="button" title="Workspace" data-active={explorerTab === "workspace"} onClick={() => setExplorerTab("workspace")}><FolderOpen size={12} /></button><button type="button" title="Pontos de partida" data-active={explorerTab === "presets"} onClick={() => setExplorerTab("presets")}><Zap size={12} /></button><button type="button" title="Experimentos" data-active={explorerTab === "experiments"} onClick={() => setExplorerTab("experiments")}><History size={12} /></button></div>
           {explorerTab === "workspace" ? <>
-            <header className="ll-explorer-title"><span>EXPERIMENT</span><button type="button" aria-label="Novo arquivo" onClick={addFile}><FilePlus2 size={11} /></button></header>
-            <div className="ll-experiment-name"><CircleDot size={8} /><strong>{activeExperimentName}</strong><small>unsynced · local</small></div>
-            <section className="ll-files"><header><span>FILES</span><b>{files.length}</b></header>{files.map((file) => <div key={file.id} data-active={file.id === activeFile.id}><button type="button" onClick={() => setActiveFileId(file.id)}><FileCode2 size={11} /><span>{file.name}</span><small>{file.language.toUpperCase()}</small></button><button type="button" title="Renomear" onClick={() => renameFile(file)}><Braces size={9} /></button><button type="button" title="Excluir" disabled={files.length === 1} onClick={() => deleteFile(file)}><X size={9} /></button></div>)}</section>
-            <section className="ll-outline"><header><span>OUTLINE</span></header>{activeLanguage === "asm" ? parsedProgram.instructions.filter((instruction) => instruction.label).map((instruction) => <button type="button" key={instruction.id} onClick={() => setAssemblySelectedLine(instruction.line)}><GitBranch size={9} /><span>{instruction.label}</span><small>L{instruction.line}</small></button>) : cTrace.slice(0, 8).map((event) => <button type="button" key={event.id} onClick={() => setAssemblySelectedLine(event.line)}><Circle size={6} /><span>{event.title}</span><small>L{event.line}</small></button>)}</section>
-            <section className="ll-run-history"><header><span>RUN HISTORY</span><b>{runHistory.length}</b></header>{runHistory.slice(0, 5).map((entry) => <button type="button" key={entry.id} onClick={() => void reopenRun(entry)} data-status={entry.status}><span><CircleDot size={7} /></span><div><strong>{entry.compiler} {entry.optimization}</strong><small>{formatTime(entry.timestamp)} · {entry.durationMs ? `${entry.durationMs} ms` : entry.status}</small></div></button>)}{!runHistory.length ? <p>No native runs yet.</p> : null}</section>
+            <header className="ll-explorer-title"><span>EXPERIMENTO</span><button type="button" aria-label="Novo arquivo" onClick={addFile}><FilePlus2 size={11} /></button></header>
+            <div className="ll-experiment-name"><CircleDot size={8} /><strong>{activeExperimentName}</strong><small>local · não sincronizado</small></div>
+            <section className="ll-files"><header><span>ARQUIVOS</span><b>{files.length}</b></header>{files.map((file) => <div key={file.id} data-active={file.id === activeFile.id}><button type="button" onClick={() => setActiveFileId(file.id)}><FileCode2 size={11} /><span>{file.name}</span><small>{file.language.toUpperCase()}</small></button><button type="button" title="Renomear" onClick={() => renameFile(file)}><Braces size={9} /></button><button type="button" title="Excluir" disabled={files.length === 1} onClick={() => deleteFile(file)}><X size={9} /></button></div>)}</section>
+            <section className="ll-outline"><header><span>ESTRUTURA</span></header>{activeLanguage === "asm" ? parsedProgram.instructions.filter((instruction) => instruction.label).map((instruction) => <button type="button" key={instruction.id} onClick={() => setAssemblySelectedLine(instruction.line)}><GitBranch size={9} /><span>{instruction.label}</span><small>L{instruction.line}</small></button>) : cTrace.slice(0, 8).map((event) => <button type="button" key={event.id} onClick={() => setAssemblySelectedLine(event.line)}><Circle size={6} /><span>{event.title}</span><small>L{event.line}</small></button>)}</section>
+            <section className="ll-run-history"><header><span>HISTÓRICO</span><b>{runHistory.length}</b></header>{runHistory.slice(0, 5).map((entry) => <button type="button" key={entry.id} onClick={() => void reopenRun(entry)} data-status={entry.status}><span><CircleDot size={7} /></span><div><strong>{entry.compiler} {entry.optimization}</strong><small>{formatTime(entry.timestamp)} · {entry.durationMs ? `${entry.durationMs} ms` : entry.status}</small></div></button>)}{!runHistory.length ? <p>Nenhuma execução nativa ainda.</p> : null}</section>
           </> : null}
-          {explorerTab === "presets" ? <div className="ll-preset-list"><header><span>STARTING POINTS</span><small>Always editable</small></header>{LAB_PRESETS.map((preset) => <button type="button" key={preset.id} onClick={() => loadPreset(preset.id)}><span>{preset.group === "Assembly" ? <Binary size={11} /> : <Braces size={11} />}</span><div><strong>{preset.title}</strong><small>{preset.description}</small></div><ChevronRight size={9} /></button>)}</div> : null}
-          {explorerTab === "experiments" ? <div className="ll-saved-list"><header><span>SAVED EXPERIMENTS</span><button type="button" onClick={saveExperiment}><Save size={10} />Save</button></header>{experiments.map((experiment) => <button type="button" key={experiment.id} onClick={() => loadExperiment(experiment)}><span><HardDrive size={10} /></span><div><strong>{experiment.name}</strong><small>{experiment.files.length} files · {experiment.compiler} {experiment.optimization}</small></div><ChevronRight size={9} /></button>)}{!experiments.length ? <div className="ll-empty-list"><Save size={17} /><strong>No saved experiments</strong><span>Save files, flags, watches, breakpoints and layout.</span></div> : null}</div> : null}
-          <footer className="ll-explorer-footer"><ShieldCheck size={10} /><span>native jobs are disposable</span></footer>
+          {explorerTab === "presets" ? <div className="ll-preset-list"><header><span>PONTOS DE PARTIDA</span><small>Sempre editáveis</small></header>{LAB_PRESETS.map((preset) => <button type="button" key={preset.id} onClick={() => loadPreset(preset.id)}><span>{preset.group === "Assembly" ? <Binary size={11} /> : <Braces size={11} />}</span><div><strong>{preset.title}</strong><small>{preset.description}</small></div><ChevronRight size={9} /></button>)}</div> : null}
+          {explorerTab === "experiments" ? <div className="ll-saved-list"><header><span>EXPERIMENTOS SALVOS</span><button type="button" onClick={saveExperiment}><Save size={10} />Salvar</button></header>{experiments.map((experiment) => <button type="button" key={experiment.id} onClick={() => loadExperiment(experiment)}><span><HardDrive size={10} /></span><div><strong>{experiment.name}</strong><small>{experiment.files.length} arquivos · {experiment.compiler} {experiment.optimization}</small></div><ChevronRight size={9} /></button>)}{!experiments.length ? <div className="ll-empty-list"><Save size={17} /><strong>Nenhum experimento salvo</strong><span>Salve arquivos, flags, watches, breakpoints e layout.</span></div> : null}</div> : null}
+          <footer className="ll-explorer-footer"><ShieldCheck size={10} /><span>jobs nativos são descartáveis</span></footer>
         </aside>
 
         <main className="ll-workspace">
           <div className="ll-panel-stage" ref={panelStageRef} data-maximized={Boolean(maximizedPanel)}>
-            {visibleTopPanels.length ? visibleTopPanels.map((id, index) => <div className="ll-panel-fragment" key={id} style={{ flexGrow: maximizedPanel ? 1 : panelSizes[id] }}><div className="ll-panel-slot">{panelContent[id]}</div>{!maximizedPanel && index < visibleTopPanels.length - 1 ? <div className="ll-panel-resizer" title="Arraste para redimensionar" onPointerDown={(event) => beginResize(id, visibleTopPanels[index + 1]!, event)}><GripVertical size={9} /></div> : null}</div>) : <div className="ll-all-hidden"><LayoutDashboard size={22} /><strong>All workspace panels are hidden</strong><button type="button" onClick={() => setHiddenPanels([])}>Restore panels</button></div>}
+            {visibleTopPanels.length ? visibleTopPanels.map((id, index) => <div className="ll-panel-fragment" key={id} style={{ flexGrow: maximizedPanel ? 1 : panelSizes[id] }}><div className="ll-panel-slot">{panelContent[id]}</div>{!maximizedPanel && index < visibleTopPanels.length - 1 ? <div className="ll-panel-resizer" title="Arraste para redimensionar" onPointerDown={(event) => beginResize(id, visibleTopPanels[index + 1]!, event)}><GripVertical size={9} /></div> : null}</div>) : <div className="ll-all-hidden"><LayoutDashboard size={22} /><strong>Todos os painéis estão ocultos</strong><button type="button" onClick={() => setHiddenPanels([])}>Restaurar painéis</button></div>}
           </div>
 
           <div className="ll-inspector-strip">
-            {!hiddenPanels.includes("registers") ? <section className="ll-inspector-panel registers"><header><Cpu size={11} /><strong>REGISTERS</strong><InspectorOrigin simulation={simulationActive} /><span /><small>{architecture}</small><button type="button" onClick={() => togglePanel("registers")}><X size={9} /></button></header><RegisterInspector state={currentSnapshot.state} event={currentEvent} simulation={simulationActive} onEdit={editRegister} /><div className="ll-flags-row"><span>RFLAGS</span>{(Object.keys(currentSnapshot.state.flags) as (keyof SimFlags)[]).map((flag) => <button type="button" key={flag} disabled={!simulationActive} data-changed={currentEvent?.changedFlags.includes(flag)} onClick={() => editFlag(flag)}><b>{flag}</b><code>{simulationActive ? currentSnapshot.state.flags[flag] : "—"}</code></button>)}</div></section> : null}
-            {!hiddenPanels.includes("memory") ? <section className="ll-inspector-panel memory"><header><MemoryStick size={11} /><strong>MEMORY</strong><InspectorOrigin simulation={simulationActive} /><span /><button type="button" onClick={() => togglePanel("memory")}><X size={9} /></button></header><MemoryInspector state={currentSnapshot.state} event={currentEvent} simulation={simulationActive} radix={memoryRadix} onRadixChange={setMemoryRadix} onEdit={editMemory} /></section> : null}
-            {!hiddenPanels.includes("stack") ? <section className="ll-inspector-panel stack"><header><Layers3 size={11} /><strong>STACK / CALLS</strong><InspectorOrigin simulation={simulationActive} /><span /><button type="button" onClick={() => togglePanel("stack")}><X size={9} /></button></header><StackInspector state={currentSnapshot.state} event={currentEvent} simulation={simulationActive} /></section> : null}
+            {!hiddenPanels.includes("registers") ? <section className="ll-inspector-panel registers"><header><Cpu size={11} /><strong>REGISTRADORES</strong><InspectorOrigin simulation={simulationActive} /><span /><small>{architecture}</small><button type="button" onClick={() => togglePanel("registers")}><X size={9} /></button></header><RegisterInspector state={currentSnapshot.state} event={currentEvent} simulation={simulationActive} onEdit={editRegister} /><div className="ll-flags-row"><span>RFLAGS</span>{(Object.keys(currentSnapshot.state.flags) as (keyof SimFlags)[]).map((flag) => <button type="button" key={flag} disabled={!simulationActive} data-changed={currentEvent?.changedFlags.includes(flag)} onClick={() => editFlag(flag)}><b>{flag}</b><code>{simulationActive ? currentSnapshot.state.flags[flag] : "—"}</code></button>)}</div></section> : null}
+            {!hiddenPanels.includes("memory") ? <section className="ll-inspector-panel memory"><header><MemoryStick size={11} /><strong>MEMÓRIA</strong><InspectorOrigin simulation={simulationActive} /><span /><button type="button" onClick={() => togglePanel("memory")}><X size={9} /></button></header><MemoryInspector state={currentSnapshot.state} event={currentEvent} simulation={simulationActive} radix={memoryRadix} onRadixChange={setMemoryRadix} onEdit={editMemory} /></section> : null}
+            {!hiddenPanels.includes("stack") ? <section className="ll-inspector-panel stack"><header><Layers3 size={11} /><strong>STACK / CHAMADAS</strong><InspectorOrigin simulation={simulationActive} /><span /><button type="button" onClick={() => togglePanel("stack")}><X size={9} /></button></header><StackInspector state={currentSnapshot.state} event={currentEvent} simulation={simulationActive} /></section> : null}
           </div>
 
           <section className="ll-bottom-dock">
             <header className="ll-dock-tabs">
-              {([ ["terminal", TerminalSquare, "Terminal"], ["compiler", Binary, "Compiler"], ["debugger", Bug, "Debugger"], ["analysis", Activity, "Analysis"], ["timeline", Clock3, "Timeline"], ["hex", Gauge, "Hex"], ["memory-map", MemoryStick, "Memory Map"] ] as const).map(([id, Icon, label]) => <button type="button" key={id} data-active={bottomTab === id} onClick={() => setBottomTab(id)}><Icon size={10} />{label}{id === "compiler" && latestJob?.result?.diagnostics.length ? <b>{latestJob.result.diagnostics.length}</b> : null}</button>)}
+              {([ ["terminal", TerminalSquare, "Terminal"], ["compiler", Binary, "Compilador"], ["debugger", Bug, "Debugger"], ["analysis", Activity, "Análise"], ["timeline", Clock3, "Timeline"], ["hex", Gauge, "Hex"], ["memory-map", MemoryStick, "Mapa de memória"] ] as const).map(([id, Icon, label]) => <button type="button" key={id} data-active={bottomTab === id} onClick={() => setBottomTab(id)}><Icon size={10} />{label}{id === "compiler" && latestJob?.result?.diagnostics.length ? <b>{latestJob.result.diagnostics.length}</b> : null}</button>)}
               <span />
               <button type="button" title="Maximizar dock"><Maximize2 size={9} /></button>
               <button type="button" title="Limpar terminal" onClick={() => { setLatestJob(null); setRequestError(null); }}><Trash2 size={9} /></button>

@@ -14,6 +14,12 @@ const routes = [
   ["graphics-vulkan-lesson", "/learn/graphics/gfx-vulkan/commandbuffer"],
   ["networking-tcp-lesson", "/learn/networking/net-sockets/sockets"],
   ["playground", "/playground"],
+  ["labs-index", "/labs"],
+  ["security", "/labs/security"],
+  ["security-missions", "/labs/security?view=challenges"],
+  ["game-security-arena", "/labs/game-security"],
+  ["game-security-hook", "/labs/game-security?view=hook"],
+  ["game-security-challenges", "/labs/game-security?view=challenges"],
   ["memory", "/labs/memory"],
   ["memory-stack-heap", "/labs/memory?tool=stack-heap"],
   ["memory-allocator", "/labs/memory?tool=allocator"],
@@ -21,14 +27,17 @@ const routes = [
   ["network", "/labs/network"],
   ["assembly", "/labs/assembly?scenario=stack"],
   ["low-level-lab", "/labs/low-level"],
-  ["compiler", "/labs/compiler#abi"],
+  ["compiler", "/labs/compiler"],
+  ["compiler-abi", "/labs/compiler#abi"],
   ["windows-pe", "/labs/windows?view=pe"],
   ["windows-messages", "/labs/windows?view=messages"],
   ["graphics-playground", "/labs/graphics?view=playground"],
   ["graphics-pipeline", "/labs/graphics?view=pipeline"],
   ["graphics-frame", "/labs/graphics?view=frame"],
   ["graphics-math", "/labs/graphics?view=math"],
-  ["projects", "/projects"]
+  ["projects", "/projects"],
+  ["review", "/review"],
+  ["progress", "/progress"]
 ];
 
 await mkdir(outputDirectory, { recursive: true });
@@ -75,13 +84,13 @@ for (const [name, route] of routes) {
     await page.locator(".graphics-code-pane textarea").fill("void main() { gl_FragColor = vec4(; }");
     await page.waitForFunction(() => document.querySelector(".graphics-code-pane > footer")?.getAttribute("data-valid") === "false");
     await page.screenshot({ path: `${outputDirectory}/graphics-shader-error.png`, fullPage: false });
-    await page.getByRole("button", { name: "Reset shader" }).click();
+    await page.getByRole("button", { name: "Restaurar shader" }).click();
     await page.waitForFunction(() => document.querySelector(".graphics-code-pane > footer")?.getAttribute("data-valid") === "true");
   }
 }
 
 await page.setViewportSize({ width: 680, height: 900 });
-for (const [name, route] of [["assembly-narrow", "/labs/assembly?scenario=branch"], ["graphics-narrow", "/labs/graphics?view=pipeline"], ["curriculum-lesson-narrow", "/learn/assembly/asm-abi/windows-x64"]]) {
+for (const [name, route] of [["assembly-narrow", "/labs/assembly?scenario=branch"], ["graphics-narrow", "/labs/graphics?view=pipeline"], ["game-security-challenges-narrow", "/labs/game-security?view=challenges"], ["security-narrow", "/labs/security"], ["curriculum-lesson-narrow", "/learn/assembly/asm-abi/windows-x64"]]) {
   await page.goto(`${baseUrl}${route}`, { waitUntil: "networkidle" });
   await page.screenshot({ path: `${outputDirectory}/${name}.png`, fullPage: false });
 }

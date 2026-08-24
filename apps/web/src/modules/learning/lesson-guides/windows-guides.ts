@@ -13,7 +13,8 @@ export const windowsGuides: GuideMap = {
       "DWORD / BOOL": "DWORD é unsigned 32-bit mesmo em x64. BOOL usa zero/não-zero e não deve ser confundido com bool C++ no layout de estruturas ou callbacks.",
       "WPARAM / LPARAM": "WPARAM é unsigned pointer-sized e LPARAM signed pointer-sized. Mensagens definem individualmente se carregam valor, bits empacotados ou pointer válido apenas durante a chamada.",
       "HINSTANCE / HMODULE": "No Win32 moderno ambos representam base de módulo em muitos contextos, mas o significado da API permanece distinto: instance em entry/window resources, module em loader APIs.",
-      LRESULT: "WndProc retorna LRESULT pointer-sized. Mensagens desconhecidas devem seguir DefWindowProc para manter comportamento padrão, acessibilidade e nonclient processing."
+      LRESULT: "WndProc retorna LRESULT pointer-sized. Mensagens desconhecidas devem seguir DefWindowProc para manter comportamento padrão, acessibilidade e nonclient processing.",
+      "GetLastError and error contracts": "Cada função define seu próprio sentinel e informa se GetLastError é significativo. Capture o valor imediatamente após a falha; chamadas de logging ou cleanup podem sobrescrever o estado thread-local."
     },
     code: { language: "cpp", filename: "win32-error.cpp", source: `#define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -44,7 +45,9 @@ HANDLE open_readonly(PCWSTR path) {
       "UTF-16": "Windows wchar_t tem 16 bits. Length geralmente conta code units, e NUL termination é um contrato separado que precisa ser conferido por API.",
       MessageBoxA: "MessageBoxA converte bytes segundo a active code page e pode perder caracteres. É útil para compreender compatibilidade, não como padrão para texto novo.",
       MessageBoxW: "MessageBoxW recebe UTF-16 diretamente e suporta todo Unicode. Prefix L cria string literal wide: L\"texto\".",
-      TCHAR: "TCHAR e TEXT alternam entre char/wchar_t por macro. Isso ajudou builds dual A/W; em código moderno, uma política explícita evita dois modelos escondidos."
+      TCHAR: "TCHAR e TEXT alternam entre char/wchar_t por macro. Isso ajudou builds dual A/W; em código moderno, uma política explícita evita dois modelos escondidos.",
+      "environment and command line": "Command line, current directory e environment integram os process parameters e usam contratos Unicode próprios. Trate parsing, quoting, expansão e tamanho como fronteiras distintas em vez de concatenar texto ambíguo.",
+      "console handles and modes": "GetStdHandle fornece handles herdados, redirecionados ou ausentes; console input/output modes controlam interpretação. Detecte o tipo do destino e não suponha que stdout sempre representa uma console interativa."
     },
     code: { language: "cpp", filename: "unicode.cpp", source: `#define UNICODE
 #define _UNICODE
@@ -142,7 +145,10 @@ case WM_LBUTTONUP:
       OpenProcess: "Solicite somente rights necessários, como PROCESS_QUERY_LIMITED_INFORMATION ou SYNCHRONIZE. Um PID válido não implica autorização.",
       GetProcessId: "GetProcessId converte um process handle válido em ID; o handle mantém referência ao objeto específico e evita confusão quando IDs são reciclados.",
       handles: "Handle table é por processo. DuplicateHandle transfere uma referência sob rights; inheritance só ocorre para handles marcados e quando criação permite.",
-      modules: "O loader mapeia EXE e DLLs no address space. Module enumeration é uma visão momentânea e pode mudar com LoadLibrary/FreeLibrary."
+      modules: "O loader mapeia EXE e DLLs no address space. Module enumeration é uma visão momentânea e pode mudar com LoadLibrary/FreeLibrary.",
+      "current process": "O processo atual pode ser consultado por pseudo-handle ou ID sem abrir outro processo. O pseudo-handle não é um HANDLE comum transferível: converta-o com DuplicateHandle quando precisar de uma referência real.",
+      "address space and resources": "Cada processo recebe um address space virtual isolado e tabelas próprias de handles, enquanto imagens, arquivos e seções podem compartilhar backing controlado. Isolamento de endereços não implica isolamento de todos os recursos.",
+      "parent child and termination": "A criação registra relações e telemetria de parentage, mas a árvore sozinha não prova causalidade. Término sinaliza o objeto process; recursos persistem enquanto referências válidas ainda existirem."
     },
     code: { language: "cpp", filename: "spawn.cpp", source: `STARTUPINFOW si{sizeof(si)};
 PROCESS_INFORMATION pi{};
@@ -173,7 +179,11 @@ CloseHandle(pi.hProcess);`, explanation: "O exemplo não herda handles e separa 
       WaitForSingleObject: "Wait pode retornar signaled, timeout, abandoned ou failure. GUI threads não devem bloquear indefinidamente sem bombear messages; use MsgWaitForMultipleObjects quando necessário.",
       mutex: "Mutex kernel pode sincronizar processos e tem owner; WAIT_ABANDONED significa que estado protegido pode estar inconsistente e exige recuperação.",
       "event / semaphore": "Event sinaliza condição; auto-reset libera um waiter, manual-reset permanece signaled. Semaphore decrementa contagem em wait e incrementa em release.",
-      CriticalSection: "CriticalSection é intra-processo e deve ser inicializada/destruída. Recursive acquisition pelo owner é permitida, mas pode esconder design confuso."
+      CriticalSection: "CriticalSection é intra-processo e deve ser inicializada/destruída. Recursive acquisition pelo owner é permitida, mas pode esconder design confuso.",
+      "thread context": "O contexto observável de um thread inclui instruction pointer, stack pointer, registradores gerais, flags e estado de execução. O conjunto completo salvo pelo sistema depende da arquitetura e do motivo da troca.",
+      "RIP RSP and registers": "RIP identifica a próxima região de execução e RSP o topo lógico da stack do thread; registradores gerais carregam argumentos e temporários. Juntos, ajudam a testar se o estado combina com módulos e mappings conhecidos.",
+      "scheduler and context switch": "No modelo educacional, o sistema salva o estado suficiente do thread A, escolhe B e restaura seu contexto. A implementação real varia por versão, arquitetura, interrupção, prioridade e otimizações do kernel.",
+      "race condition and deadlock": "Race ocorre quando o resultado depende de interleaving sem happens-before; deadlock requer um ciclo de dependências que impede progresso. Reproduza ambos em estado controlado e corrija contrato, ordering e ownership."
     },
     code: { language: "cpp", filename: "worker.cpp", source: `struct Shared {
     HANDLE stop_event;
@@ -209,7 +219,11 @@ DWORD WINAPI worker(void *arg) {
       VirtualProtect: "Só altera pages committed e opera por páginas inteiras. Uma subrange pode afetar objetos vizinhos na mesma página; preserve old protection.",
       VirtualQuery: "VirtualQuery agrupa páginas consecutivas com State, Protect, Type e AllocationBase iguais. Percorra usando RegionSize e valide overflow do próximo address.",
       HeapAlloc: "HeapAlloc usa um process/private heap e retorna bloco; HeapFree exige o mesmo heap. HEAP_ZERO_MEMORY inicializa, mas não substitui lifetime/RAII.",
-      "PAGE_*": "PAGE_READONLY, PAGE_READWRITE, PAGE_EXECUTE, PAGE_EXECUTE_READ e PAGE_EXECUTE_READWRITE representam combinations; guard e cache modifiers acrescentam semântica."
+      "PAGE_*": "PAGE_READONLY, PAGE_READWRITE, PAGE_EXECUTE, PAGE_EXECUTE_READ e PAGE_EXECUTE_READWRITE representam combinations; guard e cache modifiers acrescentam semântica.",
+      "process address space": "O address space reúne image mappings, DLLs, heaps, mapped files, stacks e regiões privadas sem garantir que todas estejam residentes. VirtualQuery oferece uma fotografia das regiões, não das page tables internas.",
+      "guard pages": "PAGE_GUARD provoca uma exceção de primeiro acesso e então perde o estado guard segundo o contrato da plataforma. Stacks podem usá-la para crescimento, e analistas observam sua posição sem assumir malícia.",
+      "mapped files": "File mappings conectam intervalos virtuais a um section object e backing de arquivo ou pagefile. Views podem compartilhar conteúdo entre processos com offsets, protections e flush semantics explícitos.",
+      "working set": "Working set é o subconjunto de páginas atualmente mantido residente para o processo, sujeito a trimming e política do memory manager. Ele não equivale a commit, tamanho virtual ou memória privada."
     },
     code: { language: "cpp", filename: "virtual-region.cpp", source: `SYSTEM_INFO info{};
 GetSystemInfo(&info);
@@ -302,7 +316,12 @@ FreeLibrary(module);`, explanation: "Export use extern \"C\" para nome estável 
       ".text/.data/.rdata": "IMAGE_SECTION_HEADER define VirtualAddress/VirtualSize, raw offset/size e Characteristics. Mapping pode incluir zero-fill além de raw data.",
       "RVA / VA": "RVA é relativo a ImageBase; VA = loaded base + RVA. File offset vem da section cujo virtual range contém o RVA, não de soma direta com a base.",
       "imports / exports": "Import directory lista dependencies e thunks; export directory mapeia ordinals/names/functions. Forwarded export aponta texto para outro module/symbol.",
-      "resources / relocations": "Resources formam árvores type/name/language. Base reloc blocks ajustam addresses quando image não carrega no preferred ImageBase."
+      "resources / relocations": "Resources formam árvores type/name/language. Base reloc blocks ajustam addresses quando image não carrega no preferred ImageBase.",
+      "DOS header and PE signature": "O DOS header começa com MZ e e_lfanew aponta para a assinatura PE. O explorer valida magic, alinhamento e range antes de seguir esse offset, porque arquivos truncados ou hostis podem declarar qualquer valor.",
+      "COFF and Optional Header": "O COFF header descreve machine, section count e características; o Optional Header, obrigatório em imagens, contém PE32/PE32+, image base, alignments, entry point e tamanhos usados pelo loader.",
+      "Data Directories and Section Table": "Data directories são pares RVA/size para estruturas como imports, exports, resources e relocations. A Section Table traduz ranges virtuais e de arquivo; uma directory pode atravessar dados que exigem validação cuidadosa.",
+      ".pdata and unwind data": "Em x64, .pdata costuma indexar runtime function entries usadas por unwind e exception handling. É uma convenção frequente, não garantia pelo nome; Characteristics, directory de exceção e ranges validados prevalecem.",
+      IAT: "A Import Address Table contém slots que o loader preenche com endereços resolvidos. Comparar descriptor, thunk esperado, módulo de destino e região atual ajuda o analista a investigar redirecionamentos sem modificar outro processo."
     },
     code: { language: "cpp", filename: "pe-bounds.cpp", source: `bool range_inside(std::size_t offset, std::size_t length, std::size_t file_size) {
     return offset <= file_size && length <= file_size - offset;
@@ -330,7 +349,10 @@ if (!range_inside(nt_offset, sizeof(uint32_t) + sizeof(IMAGE_FILE_HEADER), bytes
       ntdll: "ntdll contém runtime user-mode, loader e stubs Native API. Está presente em todos os processos normais, mas seus detalhes internos não são todos contratos de app.",
       "Native API": "Funções Nt* usam NTSTATUS e estruturas como UNICODE_STRING/OBJECT_ATTRIBUTES. Use diretamente apenas quando oficialmente documentado para o cenário.",
       syscall: "Stub coloca identificador/argumentos conforme ABI daquele build e executa syscall. Hooks, mitigations e WOW64 podem mudar o caminho observável.",
-      kernel: "Kernel mode separa system service dispatch de subsistemas como object, process, memory e I/O managers; drivers atendem operações de devices/filesystems."
+      kernel: "Kernel mode separa system service dispatch de subsistemas como object, process, memory e I/O managers; drivers atendem operações de devices/filesystems.",
+      "system-call boundary": "A boundary é uma mudança controlada de privilégio e contexto de execução, não uma chamada C comum. A ABI define como argumentos e resultado são apresentados, enquanto o kernel recaptura e valida dados vindos de user mode.",
+      "NTSTATUS and Win32 errors": "NTSTATUS preserva severity, facility e code no domínio NT; muitos wrappers Win32 o traduzem para retorno sentinela e GetLastError. A tradução não é necessariamente bijetiva, então registre ambos quando a ferramenta os observa legitimamente.",
+      "direct and indirect syscalls as indicators": "Analistas podem comparar call stacks, origem do RIP, bytes de stubs e transições com módulos conhecidos. Divergência é um indicador a correlacionar, não prova isolada; o curso não fornece stubs de evasão nem números de serviço."
     },
     code: { language: "text", filename: "win32-trace.txt", source: `CreateFileW(path, access, share, ...)
   -> Win32 validation / path adaptation

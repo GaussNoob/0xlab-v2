@@ -5,20 +5,20 @@ import {
   Binary,
   Bug,
   Cpu,
-  FileSearch,
   FlaskConical,
   Keyboard,
   Lock,
-  MemoryStick,
   Network,
   Radar,
   Shield,
   Terminal
 } from "lucide-react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
+import { ProvenanceBadge, VisualizationBoot } from "@/components/ui/lab-system";
+import { InvestigationWorkbench } from "@/components/ui/investigation-workbench";
 import {
-  BUFFER_SIZE,
   c2Commands,
   challenges,
   compilerFlags,
@@ -31,11 +31,16 @@ import {
   runC2,
   securityLabViews,
   simulateStackOverflow,
-  syntheticPe,
   yaraRule,
   type SecurityLabView
 } from "./security-lab-model";
-import { SecuritySandboxScene } from "./security-sandbox-scene";
+import { MemoryCorruptionWorkbench } from "./memory-corruption-workbench";
+import { MalwareAnalysisWorkbench } from "./malware-analysis-workbench";
+
+const SecuritySandboxScene = dynamic(() => import("./security-sandbox-scene").then((module) => module.SecuritySandboxScene), {
+  ssr: false,
+  loading: () => <VisualizationBoot label="Preparando o sandbox defensivo" />
+});
 
 function hexToBytes(hex: string): Uint8Array {
   const compact = hex.replace(/\s+/g, "");
@@ -57,8 +62,6 @@ export function SecurityLab() {
   const [exfil, setExfil] = useState(false);
   const [localKeys, setLocalKeys] = useState("");
   const [yaraHit, setYaraHit] = useState<string | null>(null);
-  const [revealId, setRevealId] = useState<string | null>(null);
-  const [importId, setImportId] = useState(0);
 
   useEffect(() => {
     const query = new URLSearchParams(window.location.search).get("view");
@@ -68,7 +71,6 @@ export function SecurityLab() {
   const overflow = useMemo(() => simulateStackOverflow(input, secure), [input, secure]);
   const fuzzCase = fuzzCorpus.find((item) => item.id === fuzzId) ?? fuzzCorpus[2]!;
   const fuzzResult = parseLabFrame(hexToBytes(fuzzCase.hex), patchedParser);
-  const peImport = syntheticPe.imports[importId] ?? syntheticPe.imports[0]!;
   const event = malwareTimeline[selectedEvent] ?? malwareTimeline[0]!;
 
   function changeView(next: SecurityLabView) {
@@ -92,15 +94,16 @@ export function SecurityLab() {
         <div className="security-title">
           <i aria-hidden="true"><Shield size={14} /></i>
           <div>
-            <strong>SECURITY LAB</strong>
-            <h1>Entenda. Quebre no lab. Observe. Corrija. Detecte.</h1>
+            <strong>SECURITY ANALYSIS LAB</strong>
+            <h1>Entrada → estado → falha → evidência → correção</h1>
           </div>
         </div>
         <div className="security-lab-status">
-          <span data-ok="true"><Shield size={10} /> Disposable sandbox</span>
+          <ProvenanceBadge kind="simulation" detail="binários e entradas sintéticos" />
+          <span data-ok="true"><Shield size={10} /> sandbox descartável</span>
           <span><Lock size={10} /> net=none</span>
           <span><Cpu size={10} /> C / C++ / ASM</span>
-          <span>synthetic only</span>
+          <span>somente artefatos controlados</span>
         </div>
       </header>
 
@@ -111,60 +114,17 @@ export function SecurityLab() {
           </button>
         ))}
         <div className="security-tabs-spacer" />
-        <small>FAKE_TOKEN_123 · no host FS</small>
+        <small>FAKE_TOKEN_123 · sem acesso ao host</small>
       </nav>
 
       {view === "corruption" ? (
-        <section className="security-workbench sl-split">
-          <div className="sl-panel" aria-label="Modelo educacional de stack overflow">
-            <header className="sl-head">
-              <span>STACK FRAME · x86-64</span>
-              <small data-tone={secure ? "ok" : "hot"}>{secure ? "bounded copy" : "vulnerable strcpy"}</small>
-            </header>
-            <div className="stack-frame">
-              {(["return-address", "saved-rbp", "buffer"] as const).map((region) => {
-                const hit = region === "return-address" ? overflow.retHit && !secure : region === "saved-rbp" ? overflow.rbpHit && !secure : overflow.spilled > 0 && !secure;
-                return (
-                  <article data-region={region} data-hit={hit} key={region}>
-                    <span>{region === "buffer" ? `buffer[${BUFFER_SIZE}]` : region === "saved-rbp" ? "saved RBP" : "return address"}</span>
-                    <div>
-                      {overflow.slots.filter((slot) => slot.region === region).map((slot) => (
-                        <code data-filled={Boolean(slot.byte)} data-overwritten={slot.overwritten && !secure} key={slot.id}>{slot.byte ?? "·"}</code>
-                      ))}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-            <footer className="sl-legend">
-              <i data-kind="fill" /> occupied
-              <i data-kind="spill" /> would be affected
-              <span>input → buffer → {secure ? "bounds check" : "spill / ASan"}</span>
-            </footer>
-          </div>
-          <aside className="sl-panel sl-inspector">
-            <header className="sl-head"><MemoryStick size={12} /><span>EXPERIMENT</span></header>
-            <label className="sl-field">
-              Input
-              <input aria-label="Input do overflow educacional" value={input} onChange={(event) => setInput(event.target.value.slice(0, 32))} />
-            </label>
-            <button className="sl-btn" type="button" data-kind={secure ? "ghost" : "primary"} onClick={() => setSecure((value) => !value)}>
-              {secure ? "Ver versão vulnerável" : "Ver versão segura"}
-            </button>
-            <dl className="sl-kv">
-              <div><dt>copied</dt><dd>{Math.min(input.length, secure ? BUFFER_SIZE - 1 : input.length)} B</dd></div>
-              <div><dt>saved RBP</dt><dd data-warn={overflow.rbpHit && !secure}>{overflow.rbpHit && !secure ? "would be affected" : "intact"}</dd></div>
-              <div><dt>return addr</dt><dd data-warn={overflow.retHit && !secure}>{overflow.retHit && !secure ? "would be affected" : "intact"}</dd></div>
-            </dl>
-            <pre className="sl-console">{secure ? "Nenhum store fora do objeto. bounded_copy restaurou o invariante espacial." : overflow.asan ?? "Dentro do buffer — aumente o input para ver o spill educacional."}</pre>
-            <div className="sl-triad">
-              <p><b>Attacker</b> o bound quebra: o comprimento vem da origem</p>
-              <p><b>Defender</b> ASan marca o primeiro store ilegal</p>
-              <p><b>Developer</b> destino declara cap; teste com 32 A</p>
-            </div>
-            <Link className="sl-btn" data-kind="ghost" href="/labs/low-level">Open in Low-Level Lab <ArrowRight size={12} /></Link>
-          </aside>
-        </section>
+        <MemoryCorruptionWorkbench
+          input={input}
+          secure={secure}
+          overflow={overflow}
+          onInputChange={setInput}
+          onToggleSecure={() => setSecure((value) => !value)}
+        />
       ) : null}
 
       {view === "compiler" ? (
@@ -226,55 +186,7 @@ export function SecurityLab() {
         </section>
       ) : null}
 
-      {view === "analysis" ? (
-        <section className="security-workbench sl-quad">
-          <article className="sl-panel">
-            <header className="sl-head"><FileSearch size={12} /><span>{syntheticPe.name}</span><small>{syntheticPe.architecture}</small></header>
-            <dl className="sl-kv">
-              <div><dt>hash</dt><dd>{syntheticPe.hash}</dd></div>
-              <div><dt>base</dt><dd>{syntheticPe.imageBase}</dd></div>
-              <div><dt>entry</dt><dd>{syntheticPe.entryPoint}</dd></div>
-            </dl>
-            <div className="sl-chips">
-              {syntheticPe.flags.map((flag) => (
-                <span key={flag.name}><b>{flag.name}</b> {flag.value}</span>
-              ))}
-            </div>
-          </article>
-          <article className="sl-panel">
-            <header className="sl-head"><span>SECTIONS</span></header>
-            <div className="sl-rows">
-              {syntheticPe.sections.map((section) => (
-                <p key={section.name}><code>{section.name}</code><b>{section.flags}</b><span>{section.entropy}</span><small>{section.note}</small></p>
-              ))}
-            </div>
-          </article>
-          <article className="sl-panel">
-            <header className="sl-head"><span>IMPORTS</span><small>API ≠ malware</small></header>
-            <p className="sl-copy">Uma API não é maliciosa por natureza. O contexto decide.</p>
-            <div className="sl-import-list">
-              {syntheticPe.imports.map((item, index) => (
-                <button type="button" data-active={index === importId} onClick={() => setImportId(index)} key={item.name}>
-                  <small>{item.dll}</small>
-                  <code>{item.name}</code>
-                </button>
-              ))}
-            </div>
-            <div className="sl-note">
-              <p><b>Legítimo</b> {peImport.legitimate}</p>
-              <p><b>Amostra</b> {peImport.labUse}</p>
-            </div>
-          </article>
-          <article className="sl-panel">
-            <header className="sl-head"><span>STRINGS</span></header>
-            <div className="sl-rows">
-              {syntheticPe.strings.map((item) => (
-                <p key={item.value}><span>{item.kind}</span><code>{item.value}</code></p>
-              ))}
-            </div>
-          </article>
-        </section>
-      ) : null}
+      {view === "analysis" ? <MalwareAnalysisWorkbench /> : null}
 
       {view === "malware" ? (
         <section className="security-workbench sl-malware">
@@ -370,25 +282,20 @@ export function SecurityLab() {
       ) : null}
 
       {view === "challenges" ? (
-        <section className="security-workbench sl-challenges">
-          {challenges.map((challenge) => (
-            <article className="sl-panel" key={challenge.id}>
-              <header className="sl-head"><span>{challenge.kind}</span></header>
-              <h2>{challenge.title}</h2>
-              <p className="sl-copy">{challenge.prompt}</p>
-              <ol className="sl-flow">
-                {["Run", "Inspect", "Cause", "Patch"].map((step) => <li key={step}>{step}</li>)}
-              </ol>
-              <button className="sl-btn" type="button" data-kind="ghost" onClick={() => setRevealId(challenge.id)}>Revelar gabarito</button>
-              {revealId === challenge.id ? <p className="sl-ok">{challenge.reveal}</p> : null}
-            </article>
-          ))}
-        </section>
+        <InvestigationWorkbench
+          eyebrow="MISSÕES DE ANÁLISE DEFENSIVA"
+          title="Da falha observada à correção verificável."
+          description="Reproduza apenas nos artefatos sintéticos do lab, reúna evidências e valide a hipótese antes de consultar a conclusão."
+          scope="sandbox descartável · dados e binários sintéticos"
+          accent="var(--sl)"
+          missions={challenges}
+          onOpenTool={changeView}
+        />
       ) : null}
 
       <footer className="security-lab-footer">
         <FlaskConical size={12} />
-        <span>Understand → Break → Observe → Fix → Detect</span>
+        <span>Compreender → Reproduzir → Observar → Corrigir → Detectar</span>
         <div>
           <Link href="/learn/security-research">Trilha</Link>
           <Link href="/labs/low-level"><Terminal size={11} />Low-Level</Link>

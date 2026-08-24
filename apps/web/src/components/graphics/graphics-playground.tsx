@@ -24,20 +24,26 @@ import {
   Triangle,
   Workflow
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useDeferredValue, useEffect, useState } from "react";
-import { GraphicsScene } from "./graphics-scene";
+import { ProvenanceBadge, VisualizationBoot } from "@/components/ui/lab-system";
+
+const GraphicsScene = dynamic(() => import("./graphics-scene").then((module) => module.GraphicsScene), {
+  ssr: false,
+  loading: () => <VisualizationBoot label="Inicializando o pipeline gráfico" />
+});
 
 type GraphicsView = "playground" | "pipeline" | "frame" | "compare" | "cpu-gpu" | "math";
 type ResourceTab = "pipeline" | "vertex" | "index" | "texture";
 
 const pipelineStages = [
-  { title: "Vertex Data", detail: "Positions, normals, UVs and indices live in buffers.", input: "VBO · EBO", output: "vertex attributes" },
-  { title: "Vertex Shader", detail: "Runs once per vertex and produces clip-space position.", input: "attributes + uniforms", output: "gl_Position + varyings" },
-  { title: "Primitive Assembly", detail: "Indices group transformed vertices into triangles.", input: "vertex stream", output: "triangle primitives" },
-  { title: "Rasterization", detail: "Triangles become covered fragments; varyings are interpolated.", input: "screen-space triangles", output: "fragments" },
-  { title: "Fragment / Pixel Shader", detail: "Computes color and depth using textures and material data.", input: "interpolants + samples", output: "color / depth" },
-  { title: "Framebuffer", detail: "Depth, blending and attachment writes produce the final image.", input: "shader outputs", output: "render target" },
-  { title: "Screen", detail: "The swapchain image is presented through the window compositor.", input: "back buffer", output: "photons" }
+  { title: "Dados de vértice", detail: "Posições, normais, UVs e índices vivem em buffers.", input: "VBO · EBO", output: "atributos de vértice" },
+  { title: "Vertex shader", detail: "Executa uma vez por vértice e produz a posição no espaço de clip.", input: "atributos + uniforms", output: "gl_Position + varyings" },
+  { title: "Montagem de primitivas", detail: "Os índices agrupam vértices transformados em triângulos.", input: "stream de vértices", output: "primitivas triangulares" },
+  { title: "Rasterização", detail: "Triângulos se tornam fragments cobertos; varyings são interpolados.", input: "triângulos em screen space", output: "fragments" },
+  { title: "Fragment / pixel shader", detail: "Calcula cor e profundidade com texturas e dados do material.", input: "interpolantes + amostras", output: "cor / profundidade" },
+  { title: "Framebuffer", detail: "Depth, blending e escritas nos attachments produzem a imagem final.", input: "saídas do shader", output: "render target" },
+  { title: "Tela", detail: "A imagem da swapchain é apresentada pelo compositor da janela.", input: "back buffer", output: "pixels apresentados" }
 ] as const;
 
 const frameEvents = [
@@ -133,28 +139,28 @@ export function GraphicsPlayground() {
   return (
     <div className="graphics-lab-shell">
       <header className="graphics-lab-header">
-        <div><span className="eyebrow">Graphics Engineering Lab</span><h1>Siga o frame até o pixel.</h1></div>
-        <div className="graphics-runtime"><span><CircleDot size={9} /> preview online</span><span>API <strong>Vulkan 1.3 model</strong></span><span>GPU <strong>educational adapter</strong></span></div>
+        <div><span className="eyebrow">Laboratório de Engenharia Gráfica</span><h1>Siga o frame até o pixel.</h1></div>
+        <div className="graphics-runtime"><ProvenanceBadge kind="simulation" detail="preview WebGL controlado" /><ProvenanceBadge kind="model" detail="API Vulkan 1.3" /><span>GPU <strong>adaptador educacional</strong></span></div>
       </header>
       <nav className="graphics-tabs" aria-label="Ferramentas gráficas">
         <button type="button" data-active={view === "playground"} onClick={() => changeView("playground")}><Code2 size={13} />Playground</button>
         <button type="button" data-active={view === "pipeline"} onClick={() => changeView("pipeline")}><Workflow size={13} />Pipeline</button>
-        <button type="button" data-active={view === "frame"} onClick={() => changeView("frame")}><Frame size={13} />Frame Debugger</button>
-        <button type="button" data-active={view === "compare"} onClick={() => changeView("compare")}><Layers3 size={13} />API Compare</button>
+        <button type="button" data-active={view === "frame"} onClick={() => changeView("frame")}><Frame size={13} />Debugger de frame</button>
+        <button type="button" data-active={view === "compare"} onClick={() => changeView("compare")}><Layers3 size={13} />Comparar APIs</button>
         <button type="button" data-active={view === "cpu-gpu"} onClick={() => changeView("cpu-gpu")}><Activity size={13} />CPU / GPU</button>
-        <button type="button" data-active={view === "math"} onClick={() => changeView("math")}><Triangle size={13} />Math 3D</button>
+        <button type="button" data-active={view === "math"} onClick={() => changeView("math")}><Triangle size={13} />Matemática 3D</button>
       </nav>
 
       {view === "playground" ? <section className="graphics-playground-view">
-        <div className="graphics-code-pane"><header><div><button type="button" data-active={editor === "cpp"} onClick={() => setEditor("cpp")}><Braces size={11} />renderer.cpp</button><button type="button" data-active={editor === "shader"} onClick={() => setEditor("shader")}><Sparkles size={11} />mesh.frag</button></div><span>{editor === "cpp" ? "C++20" : "GLSL · LIVE"}</span></header><div className="graphics-editor-body"><div>{code.split("\n").map((_, index) => <span key={index}>{index + 1}</span>)}</div><textarea aria-label={editor === "cpp" ? "Editor C++ gráfico" : "Editor de shader"} spellCheck={false} readOnly={editor === "cpp"} value={code} onChange={(event) => editor === "shader" && setShader(event.target.value)} /></div><footer data-valid={editor === "cpp" || shaderStatus.valid}><span><Check size={10} />{editor === "shader" ? shaderStatus.valid ? "GLSL compiled · live preview" : "shader compile error" : "architecture sketch"}</span><span>{code.split("\n").length} lines</span></footer></div>
-        <div className="graphics-preview-pane"><header><span><Eye size={11} />PREVIEW</span><div><label>TINT<input type="color" value={tint} onChange={(event) => setTint(event.target.value)} /></label><button type="button" onClick={() => setShader(shaderCode)}><RotateCcw size={10} />Reset shader</button></div></header><GraphicsScene stage={4} rotation={rotation} scale={scale} tint={tint} fragmentShader={deferredShader} onShaderStatus={setShaderStatus} /><div className="preview-overlay"><span>FRAME 001251</span><span>1280 × 720</span><span>{shaderStatus.valid ? "LIVE · sRGB" : "COMPILE ERROR"}</span></div></div>
+        <div className="graphics-code-pane"><header><div><button type="button" data-active={editor === "cpp"} onClick={() => setEditor("cpp")}><Braces size={11} />renderer.cpp</button><button type="button" data-active={editor === "shader"} onClick={() => setEditor("shader")}><Sparkles size={11} />mesh.frag</button></div><span>{editor === "cpp" ? "C++20" : "GLSL · ATIVO"}</span></header><div className="graphics-editor-body"><div>{code.split("\n").map((_, index) => <span key={index}>{index + 1}</span>)}</div><textarea aria-label={editor === "cpp" ? "Editor C++ gráfico" : "Editor de shader"} spellCheck={false} readOnly={editor === "cpp"} value={code} onChange={(event) => editor === "shader" && setShader(event.target.value)} /></div><footer data-valid={editor === "cpp" || shaderStatus.valid}><span><Check size={10} />{editor === "shader" ? shaderStatus.valid ? "GLSL compilado · preview ativo" : "erro de compilação do shader" : "esboço de arquitetura"}</span><span>{code.split("\n").length} linhas</span></footer></div>
+        <div className="graphics-preview-pane"><header><span><Eye size={11} />PREVIEW</span><div><label>TINT<input type="color" value={tint} onChange={(event) => setTint(event.target.value)} /></label><button type="button" onClick={() => setShader(shaderCode)}><RotateCcw size={10} />Restaurar shader</button></div></header><GraphicsScene stage={4} rotation={rotation} scale={scale} tint={tint} fragmentShader={deferredShader} onShaderStatus={setShaderStatus} /><div className="preview-overlay"><span>FRAME 001251</span><span>1280 × 720</span><span>{shaderStatus.valid ? "ATIVO · sRGB" : "ERRO DE COMPILAÇÃO"}</span></div></div>
         <footer className="graphics-stats"><div><Gauge size={12} /><span>FPS</span><strong>{fps}</strong></div><div><Timer size={12} /><span>Frame time</span><strong>{frameTime.toFixed(2)} ms</strong></div><div><MousePointer2 size={12} /><span>Draw calls</span><strong>2</strong></div><div><Triangle size={12} /><span>Triangles</span><strong>216</strong></div><div><MemoryStick size={12} /><span>Buffers</span><strong>3.4 MiB</strong></div><div className="graphics-log" data-error={!shaderStatus.valid}><span>{shaderStatus.valid ? "API LOG" : "SHADER LOG"}</span><code title={shaderStatus.message}>{shaderStatus.valid ? "compile GLSL → draw indexed → present" : shaderStatus.message}</code></div></footer>
       </section> : null}
 
       {view === "pipeline" ? <section className="pipeline-visualizer-view">
-        <aside className="pipeline-stage-list"><header>GRAPHICS PIPELINE <span>07 stages</span></header>{pipelineStages.map((item, index) => <button type="button" data-active={stage === index} data-complete={stage > index} onClick={() => setStage(index)} key={item.title}><span>{String(index + 1).padStart(2, "0")}</span><div><strong>{item.title}</strong><small>{item.input}</small></div><ArrowRight size={11} /></button>)}</aside>
-        <div className="pipeline-stage-preview"><header><span>STAGE OUTPUT · {pipelineStages[stage]!.title.toUpperCase()}</span><small>drag mentally: model → view → projection → viewport</small></header><GraphicsScene stage={Math.min(stage, 5)} tint={tint} /><div className="pipeline-callout"><span>{String(stage + 1).padStart(2, "0")}</span><div><strong>{pipelineStages[stage]!.title}</strong><p>{pipelineStages[stage]!.detail}</p></div></div></div>
-        <aside className="pipeline-inspector"><header><SlidersHorizontal size={11} /><span>STAGE INSPECTOR</span></header><dl><div><dt>Input</dt><dd>{pipelineStages[stage]!.input}</dd></div><div><dt>Output</dt><dd>{pipelineStages[stage]!.output}</dd></div><div><dt>Invocation</dt><dd>{stage === 1 ? "24 vertices" : stage === 4 ? "18,432 fragments" : stage === 3 ? "12 triangles" : "1 frame"}</dd></div></dl><section><span>RESOURCE FLOW</span>{["VertexBuffer #17", "IndexBuffer #18", "Pipeline #04", "Texture #09", "BackBuffer #2"].map((resource, index) => <p data-active={index <= Math.min(stage, 4)} key={resource}><i /><code>{resource}</code></p>)}</section><div className="pipeline-formula"><span>TRANSFORM</span><code>clip = P · V · M · position</code></div></aside>
+        <aside className="pipeline-stage-list"><header>PIPELINE GRÁFICO <span>07 etapas</span></header>{pipelineStages.map((item, index) => <button type="button" data-active={stage === index} data-complete={stage > index} onClick={() => setStage(index)} key={item.title}><span>{String(index + 1).padStart(2, "0")}</span><div><strong>{item.title}</strong><small>{item.input}</small></div><ArrowRight size={11} /></button>)}</aside>
+        <div className="pipeline-stage-preview"><header><span>SAÍDA DA ETAPA · {pipelineStages[stage]!.title.toUpperCase()}</span><small>modelo → view → projeção → viewport</small></header><GraphicsScene stage={Math.min(stage, 5)} tint={tint} /><div className="pipeline-callout"><span>{String(stage + 1).padStart(2, "0")}</span><div><strong>{pipelineStages[stage]!.title}</strong><p>{pipelineStages[stage]!.detail}</p></div></div></div>
+        <aside className="pipeline-inspector"><header><SlidersHorizontal size={11} /><span>INSPECTOR DA ETAPA</span></header><dl><div><dt>Entrada</dt><dd>{pipelineStages[stage]!.input}</dd></div><div><dt>Saída</dt><dd>{pipelineStages[stage]!.output}</dd></div><div><dt>Invocações</dt><dd>{stage === 1 ? "24 vértices" : stage === 4 ? "18.432 fragments" : stage === 3 ? "12 triângulos" : "1 frame"}</dd></div></dl><section><span>FLUXO DE RECURSOS</span>{["VertexBuffer #17", "IndexBuffer #18", "Pipeline #04", "Texture #09", "BackBuffer #2"].map((resource, index) => <p data-active={index <= Math.min(stage, 4)} key={resource}><i /><code>{resource}</code></p>)}</section><div className="pipeline-formula"><span>TRANSFORMAÇÃO</span><code>clip = P · V · M · position</code></div></aside>
         <footer className="pipeline-flow-footer">{pipelineStages.map((item, index) => <button type="button" data-active={index === stage} onClick={() => setStage(index)} key={item.title}><i /><span>{item.title}</span>{index < pipelineStages.length - 1 ? <ArrowRight size={9} /> : null}</button>)}</footer>
       </section> : null}
 

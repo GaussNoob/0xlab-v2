@@ -11,7 +11,7 @@
 .button-primary,
 .button-secondary {
   display: inline-flex;
-  height: 32px;
+  min-height: 36px;
   align-items: center;
   justify-content: center;
   gap: 7px;
@@ -50,9 +50,13 @@
   color: var(--text-primary);
 }
 
+.button-primary:focus-visible,
+.button-secondary:focus-visible {
+  outline-offset: 3px;
+}
+
 .empty-inline {
   padding: 28px 12px;
   color: var(--text-tertiary);
   text-align: center;
 }
-

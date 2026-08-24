@@ -93,7 +93,7 @@ export function SpacedReview({ cards }: SpacedReviewProps) {
   return (
     <div className="spaced-review-layout">
       <aside className="review-deck">
-        <header><span>REVIEW QUEUE</span><strong>{String(dueCount).padStart(2, "0")}</strong><small>due now</small></header>
+        <header><span>FILA DE REVISÃO</span><strong>{String(dueCount).padStart(2, "0")}</strong><small>pendentes agora</small></header>
         {ordered.map((card) => (
           <button type="button" data-active={card.id === selected.id} onClick={() => select(card.id)} key={card.id}>
             <span>{dueLabel(schedule[card.id])}</span><div><strong>{card.topic}</strong><small>{card.track}</small></div><ArrowRight size={10} />
@@ -102,7 +102,7 @@ export function SpacedReview({ cards }: SpacedReviewProps) {
       </aside>
 
       <main className="review-session-card">
-        <header><span><BrainCircuit size={13} /> ACTIVE RECALL</span><small>Sem pontos · apenas retenção e evidência</small></header>
+        <header><span><BrainCircuit size={13} /> RECORDAÇÃO ATIVA</span><small>Sem pontos · apenas retenção e evidência</small></header>
         <div className="review-topic-heading">
           <div><span className="eyebrow">{selected.track}</span><h1>{selected.topic}</h1></div>
           <Link href={selected.href}>Reabrir aula <ArrowRight size={11} /></Link>
@@ -132,4 +132,3 @@ export function SpacedReview({ cards }: SpacedReviewProps) {
     </div>
   );
 }
-

@@ -1,6 +1,7 @@
+import { withSandboxChecks } from "./exercise-sandbox";
 import type { CurriculumLessonRef } from "./lesson-catalog";
 import { curriculumLessons } from "./lesson-catalog";
-import type { GuideCode, ModuleGuide } from "./lesson-guides";
+import type { GuideCode, ModuleGuide, TopicStudio } from "./lesson-guides";
 import { lessonHref } from "./lesson-slugs";
 
 export type StudyLayerId = "essential" | "deep-dive" | "low-level";
@@ -60,9 +61,18 @@ export interface PredictionStudy {
   readonly explanation: string;
 }
 
+export interface ExerciseCheck {
+  readonly stdin?: string;
+  readonly compileOnly?: boolean;
+  readonly expectedExitCode?: number;
+  readonly expectedStdout?: string;
+  readonly stdoutContains?: string;
+}
+
 export interface ExerciseTest {
   readonly label: string;
   readonly requirement: string;
+  readonly check?: ExerciseCheck;
 }
 
 export interface LessonExercise {
@@ -220,9 +230,9 @@ const domainProfiles: Readonly<Record<string, DomainStudyProfile>> = {
     internalModel: "Parta de sections, bytes, instructions, basic blocks e chamadas; trate nomes e intenção como hipóteses.",
     observation: "Preserve hash, versão, endereço relativo, trace e passos reproduzíveis em binários próprios ou expressamente autorizados.",
     caveat: "Símbolos ajudam, mas não são prova de comportamento. Otimização quebra a correspondência simples entre source e instruções.",
-    generatedLanguage: "shell",
-    generatedFilename: "inspect.sh",
-    generatedTemplate: (topic) => `sha256sum sample\nfile sample\nreadelf -h -S -l -Ws sample\nobjdump -dr -Mintel sample > disassembly.txt\n# documente evidências relacionadas a: ${topic}`
+    generatedLanguage: "c",
+    generatedFilename: "re-lab.c",
+    generatedTemplate: (topic) => `/* ${topic} — binário próprio, evidência antes de hipótese */\n#include <stdio.h>\n\nint lab_add(int a, int b) {\n    return a + b;\n}\n\nint main(void) {\n    printf("%d\\n", lab_add(2, 3));\n    return 0;\n}\n`
   },
   cybersecurity: {
     stakes: "Segurança exige um invariante verificável e uma fronteira de confiança explícita; reproduzir um crash não basta para explicar causa, impacto e mitigação.",
@@ -336,6 +346,9 @@ function genericExercises(lesson: CurriculumLessonRef, guide: ModuleGuide): read
   const invariant = guide.invariants[topicIndex % guide.invariants.length]!;
   const pitfall = guide.pitfalls[topicIndex % guide.pitfalls.length]!;
   const tests = exerciseTests(lesson.topic, invariant);
+  const studio = guide.examplesByTopic?.[lesson.topic];
+  const guidedStarter = studio?.minimal ?? guide.code;
+  const independentStarter = studio?.applied ?? guide.code;
   return [
     {
       id: `${lesson.track.id}:${lesson.module.id}:${lesson.slug}:guided`,
@@ -344,7 +357,7 @@ function genericExercises(lesson: CurriculumLessonRef, guide: ModuleGuide): read
       title: `Instrumente ${lesson.topic}`,
       prompt: guide.practice.tasks[0]!,
       deliverable: `Uma execução reproduzível com estado anterior, estado posterior e uma frase ligando a mudança a ${lesson.topic}.`,
-      starter: guide.code,
+      starter: guidedStarter,
       hints: [
         `Comece registrando ${guide.flow[0]} e ${guide.flow[1] ?? guide.flow[0]} antes de alterar o programa.`,
         `Use como invariante: ${invariant}`,
@@ -363,6 +376,7 @@ function genericExercises(lesson: CurriculumLessonRef, guide: ModuleGuide): read
       title: "Reconstrua o experimento sem o roteiro",
       prompt: guide.practice.tasks[1]!,
       deliverable: "Código ou runbook próprio, resultado esperado escrito antes da execução e comparação entre previsão e observação.",
+      starter: independentStarter,
       hints: [
         `Desenhe primeiro: ${guide.flow.join(" → ")}.`,
         `Isole o mecanismo “${guide.mechanics[topicIndex % guide.mechanics.length]!.title}” e controle as demais variáveis.`,
@@ -732,7 +746,11 @@ function pointerStudy(base: LessonStudy): LessonStudy {
         solution: { language: "c", filename: "increment_solution.c", source: `#include <stdio.h>\n\nstatic int increment(int *value) {\n    if (value == NULL) return 0;\n    (*value)++;\n    return 1;\n}\n\nint main(void) {\n    int x = 9;\n    if (!increment(&x)) return 1;\n    printf("%d\\n", x);\n}`, explanation: "A função não toma ownership; ela valida a ausência de alvo, modifica o int do caller e reporta sucesso." },
         reasoning: "Passar &x cria acesso compartilhado durante a chamada. O caller mantém ownership e o callee apenas empresta o endereço.",
         alternatives: "Para essa operação, retornar x + 1 por valor elimina a mutação. O ponteiro faz sentido quando a API precisa alterar storage fornecido pelo caller ou produzir múltiplos resultados.",
-        tests: [{ label: "Valor", requirement: "increment(&x) transforma 9 em 10." }, { label: "Nulo", requirement: "increment(NULL) retorna 0 sem acesso inválido." }, { label: "Negativo", requirement: "increment sobre -1 produz 0." }],
+        tests: [
+          { label: "Valor", requirement: "increment(&x) transforma 9 em 10.", check: { expectedStdout: "10\n", expectedExitCode: 0 } },
+          { label: "Compilação", requirement: "O programa compila com -Wall sem erros.", check: { compileOnly: true } },
+          { label: "Nulo", requirement: "increment(NULL) retorna 0 sem acesso inválido." }
+        ],
         hiddenTests: "Inclui INT_MAX apenas para verificar se você documentou/evitou signed overflow; o requisito não permite executá-lo silenciosamente."
       },
       {
@@ -742,12 +760,16 @@ function pointerStudy(base: LessonStudy): LessonStudy {
         title: "Diagnostique um endereço local retornado",
         prompt: "Identifique, explique, corrija e execute create_value. Compare retorno por valor, out-parameter e malloc.",
         deliverable: "Relatório do warning/sanitizer, correção escolhida, trade-off e inspeção do call stack antes/depois do retorno.",
-        starter: { language: "c", filename: "broken.c", source: `int *create_value(void) {\n    int x = 10;\n    return &x;\n}`, explanation: "O defeito é de lifetime, não apenas de sintaxe." },
+        starter: { language: "c", filename: "broken.c", source: `int *create_value(void) {\n    int x = 10;\n    return &x;\n}\n\nint main(void) {\n    int *value = create_value();\n    return value && *value == 10 ? 0 : 1;\n}`, explanation: "O defeito é de lifetime, não apenas de sintaxe. O main público só passa quando o 10 continua vivo depois do retorno." },
         hints: ["Pergunte a qual scope x pertence.", "O endereço pode sobreviver como número sem manter o objeto vivo.", "Prefira return 10; se só precisa devolver um int; use out-parameter quando a interface exige status separado."],
         solution: { language: "c", filename: "return_by_value.c", source: `static int create_value(void) {\n    return 10;\n}\n\nint main(void) {\n    int value = create_value();\n    return value == 10 ? 0 : 1;\n}`, explanation: "Retornar o pequeno valor é simples, seguro e normalmente mantido em registrador pela ABI." },
         reasoning: "A correção remove a dependência do frame encerrado. Retornar por valor não implica necessariamente cópia na memória.",
         alternatives: "Out-parameter mantém storage no caller; malloc estende lifetime, mas adiciona falha e obrigação de free. static muda compartilhamento/reentrância e raramente é a melhor resposta.",
-        tests: [{ label: "Retorno", requirement: "O valor 10 permanece válido após create_value retornar." }, { label: "Sanitizer", requirement: "Nenhum stack-use-after-return." }, { label: "Ownership", requirement: "A interface documenta quem possui qualquer storage dinâmico, se usado." }],
+        tests: [
+          { label: "Retorno", requirement: "O valor 10 permanece válido após create_value retornar.", check: { expectedExitCode: 0 } },
+          { label: "Compilação", requirement: "O programa compila e liga com um main que usa o retorno.", check: { compileOnly: true } },
+          { label: "Ownership", requirement: "A interface documenta quem possui qualquer storage dinâmico, se usado." }
+        ],
         hiddenTests: "Chamadas repetidas e funções intermediárias pressionam a stack para expor soluções ainda dependentes de endereço local."
       },
       {
@@ -757,12 +779,17 @@ function pointerStudy(base: LessonStudy): LessonStudy {
         title: "Implemente swap e reverse do zero",
         prompt: "Sem copiar o exemplo, implemente swap_int(int*, int*) e reverse(int*, size_t). Documente o comportamento para NULL, array vazio e aliases iguais.",
         deliverable: "Implementação própria, testes públicos, desenho de cada troca e uma decisão documentada sobre como tratar parâmetros inválidos.",
-        starter: { language: "c", filename: "reverse.c", source: `#include <stddef.h>\n\nstatic int swap_int(int *left, int *right) {\n    /* sua implementação */\n}\n\nstatic int reverse(int *values, size_t count) {\n    /* sua implementação */\n}`, explanation: "Defina primeiro o contrato. Um array vazio pode ser representado por values == NULL quando count == 0, desde que nenhum dereference ocorra." },
+        starter: { language: "c", filename: "reverse.c", source: `#include <stddef.h>\n#include <stdio.h>\n\nstatic int swap_int(int *left, int *right) {\n    /* sua implementação */\n    return 0;\n}\n\nstatic int reverse(int *values, size_t count) {\n    /* sua implementação */\n    return 0;\n}\n\nint main(void) {\n    int values[] = { 1, 2, 3, 4 };\n    if (!reverse(values, 4)) return 1;\n    printf("%d %d %d %d\\n", values[0], values[1], values[2], values[3]);\n}`, explanation: "Defina primeiro o contrato. Um array vazio pode ser representado por values == NULL quando count == 0, desde que nenhum dereference ocorra." },
         hints: ["swap precisa de um temporário porque a primeira store destruiria um dos valores antigos.", "Em reverse, troque i com count - 1 - i apenas enquanto i < count / 2.", "Valide (!values && count != 0); para aliases iguais, swap pode retornar sucesso sem alterar nada."],
-        solution: { language: "c", filename: "reverse_solution.c", source: `#include <stddef.h>\n\nstatic int swap_int(int *left, int *right) {\n    if (left == NULL || right == NULL) return 0;\n    int temporary = *left;\n    *left = *right;\n    *right = temporary;\n    return 1;\n}\n\nstatic int reverse(int *values, size_t count) {\n    if (values == NULL && count != 0) return 0;\n    for (size_t i = 0; i < count / 2; ++i) {\n        if (!swap_int(&values[i], &values[count - 1 - i])) return 0;\n    }\n    return 1;\n}`, explanation: "Cada &values[i] permanece dentro do array e count / 2 evita trocar o elemento central consigo mesmo em comprimentos ímpares." },
+        solution: { language: "c", filename: "reverse_solution.c", source: `#include <stddef.h>\n#include <stdio.h>\n\nstatic int swap_int(int *left, int *right) {\n    if (left == NULL || right == NULL) return 0;\n    int temporary = *left;\n    *left = *right;\n    *right = temporary;\n    return 1;\n}\n\nstatic int reverse(int *values, size_t count) {\n    if (values == NULL && count != 0) return 0;\n    for (size_t i = 0; i < count / 2; ++i) {\n        if (!swap_int(&values[i], &values[count - 1 - i])) return 0;\n    }\n    return 1;\n}\n\nint main(void) {\n    int values[] = { 1, 2, 3, 4 };\n    if (!reverse(values, 4)) return 1;\n    printf("%d %d %d %d\\n", values[0], values[1], values[2], values[3]);\n}`, explanation: "Cada &values[i] permanece dentro do array e count / 2 evita trocar o elemento central consigo mesmo em comprimentos ímpares." },
         reasoning: "A solução separa validação do range e operação elementar. count controla a faixa; o ponteiro sozinho não carrega o comprimento.",
         alternatives: "Uma API pode exigir ponteiro não nulo mesmo para count zero, ou aceitar o par NULL/0. Ambas são defensáveis quando o contrato é explícito e testado.",
-        tests: [{ label: "Par", requirement: "{1,2,3,4} vira {4,3,2,1}." }, { label: "Ímpar", requirement: "{1,2,3} preserva o elemento central." }, { label: "Vazio", requirement: "reverse(NULL, 0) não dereference e retorna sucesso." }, { label: "Inválido", requirement: "reverse(NULL, 2) retorna falha." }],
+        tests: [
+          { label: "Par", requirement: "{1,2,3,4} vira {4,3,2,1}.", check: { expectedStdout: "4 3 2 1\n", expectedExitCode: 0 } },
+          { label: "Compilação", requirement: "swap e reverse compilam junto de um main de teste.", check: { compileOnly: true } },
+          { label: "Vazio", requirement: "reverse(NULL, 0) não dereference e retorna sucesso." },
+          { label: "Inválido", requirement: "reverse(NULL, 2) retorna falha." }
+        ],
         hiddenTests: "Inclui um elemento, valores repetidos, aliases de swap iguais e arrays grandes para detectar underflow no índice final."
       },
       {
@@ -1237,14 +1264,94 @@ function vulkanBootstrapStudy(base: LessonStudy): LessonStudy {
   };
 }
 
+function applyTopicStudio(base: LessonStudy, lesson: CurriculumLessonRef, guide: ModuleGuide): LessonStudy {
+  const studio: TopicStudio | undefined = guide.examplesByTopic?.[lesson.topic];
+  if (!studio) return base;
+
+  const third = studio.commented ?? guide.code;
+  const examples: LessonExample[] = [
+    {
+      id: "minimal",
+      level: "Primeiro contato",
+      title: `1 · O mínimo de ${lesson.topic}`,
+      purpose: "Um recorte pequeno o bastante para prever o resultado antes de executar e só então comparar com a máquina.",
+      code: studio.minimal,
+      expected: studio.minimal.explanation,
+      observations: [
+        "Compile este recorte isolado com warnings altos antes de misturar mais conceitos.",
+        "Anote a saída (ou o erro) e compare com a explicação; divergência é o início do experimento."
+      ],
+      lineExplanations: buildLineExplanations(studio.minimal, lesson.topic)
+    },
+    {
+      id: "applied",
+      level: "Intermediário",
+      title: `2 · ${lesson.topic} aplicado a um problema real`,
+      purpose: "O mesmo contrato, agora dentro de uma API, de um loop ou de um caminho que pode falhar.",
+      code: studio.applied,
+      expected: studio.applied.explanation,
+      observations: [
+        `Marque o invariante que protege ${lesson.topic}: ${guide.invariants[0]!}`,
+        "Mude uma única entrada e escreva a previsão antes de rodar de novo."
+      ],
+      lineExplanations: buildLineExplanations(studio.applied, lesson.topic)
+    },
+    {
+      id: studio.commented ? "commented" : "module-context",
+      level: "Situação real",
+      title: studio.commented ? `3 · Leitura comentada de ${lesson.topic}` : `3 · ${guide.practice.prompt}`,
+      purpose: studio.commented
+        ? "Cada linha nomeia um contrato observável — tipo, lifetime, erro — em vez de repetir a sintaxe em português."
+        : "O artefato do módulo conecta o tópico ao fluxo completo da aula.",
+      code: third,
+      expected: third.explanation,
+      observations: [guide.practice.tasks[0]!, guide.practice.evidence]
+    }
+  ];
+
+  const mistakes = studio.wrong && studio.corrected
+    ? [{
+        title: studio.mistakeTitle ?? `Erro clássico em ${lesson.topic}`,
+        question: `Qual contrato de ${lesson.topic} foi violado no recorte problemático?`,
+        wrong: studio.wrong,
+        symptom: studio.wrong.explanation,
+        cause: studio.mistakeCause ?? `O recorte trata um resultado plausível como prova de que o contrato de ${lesson.topic} foi satisfeito, pulando a precondição.`,
+        corrected: studio.corrected,
+        tradeOff: "A correção torna o contrato explícito. Checks e nomes longos têm custo; durante o aprendizado, evidência e falha visível valem mais do que micro-otimização precoce.",
+        diagnostic: "Compile com -Wall -Wextra -Werror; em tópicos de memória, acrescente -fsanitize=address,undefined e reproduza o caso mínimo."
+      }]
+    : base.mistakes;
+
+  return {
+    ...base,
+    examples,
+    mistakes,
+    visualization: {
+      ...base.visualization,
+      title: `Estado de ${lesson.topic} antes e depois`,
+      before: ["entrada / objeto inicial", studio.minimal.filename, "precondição ainda não verificada"],
+      operation: lesson.topic,
+      after: ["estado observável", studio.applied.filename, "contrato da correção ou da API"]
+    }
+  };
+}
+
+function attachSandboxEvaluation(study: LessonStudy): LessonStudy {
+  return {
+    ...study,
+    exercises: study.exercises.map(withSandboxChecks)
+  };
+}
+
 export function getLessonStudy(lesson: CurriculumLessonRef, guide: ModuleGuide): LessonStudy {
-  const base = genericStudy(lesson, guide);
-  if (lesson.module.id === "c-pointers" && lesson.topic === "pointers") return pointerStudy(base);
-  if (lesson.module.id === "cpp-objects" && lesson.topic === "smart pointers") return smartPointerStudy(base);
-  if (lesson.module.id === "asm-flags" && lesson.topic === "mov / lea") return movLeaStudy(base);
-  if ((lesson.module.id === "net-sockets" && lesson.topic === "sockets") || (lesson.module.id === "net-model" && lesson.topic === "TCP")) return tcpSocketStudy(base);
-  if (lesson.module.id === "win-memory" && lesson.topic === "VirtualAlloc") return virtualAllocStudy(base);
-  if (lesson.module.id === "gfx-opengl" && lesson.topic === "VAO/VBO/EBO") return gpuBufferStudy(base);
-  if (lesson.module.id === "gfx-vulkan" && lesson.topic === "Instance/Device") return vulkanBootstrapStudy(base);
-  return base;
+  const base = applyTopicStudio(genericStudy(lesson, guide), lesson, guide);
+  const specialized = lesson.module.id === "c-pointers" && lesson.topic === "pointers" ? pointerStudy(base)
+    : lesson.module.id === "cpp-objects" && lesson.topic === "smart pointers" ? smartPointerStudy(base)
+    : lesson.module.id === "asm-flags" && lesson.topic === "mov / lea" ? movLeaStudy(base)
+    : (lesson.module.id === "net-sockets" && lesson.topic === "sockets") || (lesson.module.id === "net-model" && lesson.topic === "TCP") ? tcpSocketStudy(base)
+    : lesson.module.id === "win-memory" && lesson.topic === "VirtualAlloc" ? virtualAllocStudy(base)
+    : lesson.module.id === "gfx-opengl" && lesson.topic === "VAO/VBO/EBO" ? gpuBufferStudy(base)
+    : lesson.module.id === "gfx-vulkan" && lesson.topic === "Instance/Device" ? vulkanBootstrapStudy(base)
+    : base;
+  return attachSandboxEvaluation(specialized);
 }
